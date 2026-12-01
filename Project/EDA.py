@@ -108,8 +108,10 @@ plotACFnPACF(train_trimmed_wf)
 # ======Remove the mean of the data =======
 
 test_mean(train_trimmed_wf)
-train_trimmed_wf-=np.mean(train_trimmed_wf)
+mean= np.mean(train_trimmed_wf)
+train_trimmed_wf-=mean
 test_mean(train_trimmed_wf)
+val_wf1-=mean
 
 
 def ARMA(A_free,C_free,data, noLags=450):
@@ -149,9 +151,10 @@ A_star = np.convolve(model.A, [1, -1])
 
 def predict(data,A,C,k):
     Fk,Gk = polydiv(C,A,k)
+    print(Gk)
     yhat_k= signal.lfilter(Gk,C,data)
     cut = max(len(Gk),len(C))
-    return yhat_k[cut:],data[cut:], Fk
+    return yhat_k[cut+k:],data[cut:-k], Fk
 
 
 y_hat, data, Fk = predict(train_trimmed_wf, A_star,model.C,1)
@@ -159,7 +162,7 @@ sigma2= np.var(data-y_hat)
 print(sigma2)
 
 for k in (1,15,30):
-    y_hat, y,FK=predict(train_trimmed_wf,A_star,model.C,k)
+    y_hat, y,FK=predict(val_wf1,A_star,model.C,k)
     res = (y-y_hat)
     print(f'  mean of res: {np.mean(res):.3f} expected=0')
 
@@ -175,7 +178,7 @@ for k in (1,15,30):
     print(f'  theoretical 95% CI: [{-c_t:.3f}, {c_t:.3f}]')
     print(f'  estimated   95% CI: [{c_true_low:.3f}, {c_true_high:.3f}]')
 
-    # Q4: percentage outside the theoretical CI
+    # Q4: percentage outside the theoretical
     outside = (np.sum(res > c_t) + np.sum(res < -c_t)) / len(res) * 100
     print(f'  outside CI: {outside:.1f}%  (expected ~5%)')
     
