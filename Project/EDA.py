@@ -49,7 +49,7 @@ waterflowData = mat_data['waterflowData'].flatten()
 import pandas as pd
 import matplotlib.dates as mdates
 dates = pd.date_range(start='1988-01-01', periods=len(waterflowData), freq='D')
-
+ 
 """""
 print("Keys in .mat file:", mat_data.keys())
 print(len(nbdData))
@@ -87,15 +87,31 @@ def my_filter(A, C, y):
 """lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
 print(lambda_max)
 plot_data(waterflowData)"""
+#normplot(waterflowData) Use this in the report to motivate why transform
 waterflowData= np.log(waterflowData)
+#normplot(waterflowData)
+
 
 ##===== Data-split=============
-train_trimmed_wf = waterflowData[365:1820] # excluding the first year (outlier)-the acf and tacf looks similar no need tor educe outliters
-val_wf1= waterflowData[1820:1880]
-val_wf2= waterflowData[1940:2000]
-print(len(train_trimmed_wf))
-print(len(val_wf1))
-print(len(val_wf2))
+model_start = 365
+model_end = 1820
+val1_start = 1820
+val1_end = 1880
+val2_start = 1940
+val2_end = 2000
+
+def datasplit(start, end, mean_value):
+    """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
+    return waterflowData[start:end] - mean_value
+
+# The mean comes from the training part only and is used for ALL sets
+mean = np.mean(waterflowData[model_start:model_end])
+
+train_trimmed_wf = datasplit(model_start, model_end, mean_value=mean)
+val_wf1 = datasplit(model_start, val1_end, mean_value=mean)    # training + first validation block
+val_wf2 = datasplit(model_start, val2_end, mean_value=mean)    # training + second validation block
+
+test_mean(train_trimmed_wf)     # should be ~0
 
 """
 plot_data(waterflowData)
@@ -106,12 +122,11 @@ plotACFnPACF(train_trimmed_wf)
 """
 
 # ======Remove the mean of the data =======
-
-test_mean(train_trimmed_wf)
-mean= np.mean(train_trimmed_wf)
-train_trimmed_wf-=mean
-test_mean(train_trimmed_wf)
-val_wf1-=mean
+mean = np.mean(waterflowData[model_start:model_end])
+#mean = 0
+train_trimmed_wf = datasplit(start= model_start, end = model_end, mean_value=mean)
+val_wf1 = datasplit(start= model_start, end = val1_end, mean_value=mean)
+val_wf1 = datasplit(start = model_start, end = val2_end, mean_value=mean)
 
 
 def ARMA(A_free,C_free,data, noLags=450):
@@ -135,10 +150,10 @@ C_free = np.array([1,1,1])
 res=ARMA(A_free,C_free,train_trimmed_wf, noLags=450)
 res_check_white(res)"""
 
-plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data")
+#plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data")
 
 d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
-plotACFnPACF(d_wf, noLags=450)
+#plotACFnPACF(d_wf, noLags=450)
 A_free = np.array([1,0,1,0,0,0,0,1])        # start with AR(1) on the differenced data
 C_free = np.array([1,1,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
 
@@ -149,12 +164,14 @@ res_check_white(res)
 
 A_star = np.convolve(model.A, [1, -1])
 
-def predict(data,A,C,k):
+def predict(data,A,C,k, cut = True):
     Fk,Gk = polydiv(C,A,k)
-    print(Gk)
     yhat_k= signal.lfilter(Gk,C,data)
-    cut = max(len(Gk),len(C))
-    return yhat_k[cut+k:],data[cut:-k], Fk
+    if cut == True:
+        cut = max(len(Gk),len(C)) 
+    else: 
+        cut = 0
+    return yhat_k[cut:],data[cut:], Fk
 
 
 y_hat, data, Fk = predict(train_trimmed_wf, A_star,model.C,1)
@@ -162,8 +179,9 @@ sigma2= np.var(data-y_hat)
 print(sigma2)
 
 for k in (1,15,30):
-    y_hat, y,FK=predict(val_wf1,A_star,model.C,k)
+    y_hat, y,FK=predict(val_wf1,A_star,model.C,k, cut = True)
     res = (y-y_hat)
+    print(len(y))
     print(f'  mean of res: {np.mean(res):.3f} expected=0')
 
     # Q2: theoretical vs estimated variance
@@ -182,13 +200,19 @@ for k in (1,15,30):
     outside = (np.sum(res > c_t) + np.sum(res < -c_t)) / len(res) * 100
     print(f'  outside CI: {outside:.1f}%  (expected ~5%)')
     
-     # Q5: plots
+    # Q5: plots
+    cut = len(val_wf1) - len(y)                  # samples removed by predict()
+    split = (val1_start - model_start) - cut     # index in y where validation starts
+
     fig, ax = plt.subplots(2, 1, figsize=(14, 7))
     ax[0].plot(y, label='svedala')
     ax[0].plot(y_hat, label=f'{k}-step prediction')
+    ax[0].axvline(x=split, color='red', linestyle=':', label='Prediction starts')
     ax[0].legend(); ax[0].grid(True)
+
     ax[1].plot(res, label='prediction error')
     ax[1].axhline(c_t, color='r', ls='--'); ax[1].axhline(-c_t, color='r', ls='--')
+    ax[1].axvline(x=split, color='red', linestyle=':')
     ax[1].legend(); ax[1].grid(True)
     plt.show()
 
