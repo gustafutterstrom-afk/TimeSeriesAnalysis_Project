@@ -29,8 +29,9 @@ importlib.reload(tsa_lth.tests)
 
 
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
-from tsa_lth.modelling import estimateARMA, polydiv, PEM
+from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
+from Multi_input import compute_ccf, my_filter, cross_corr_plot
 
 
 def compute_ccf(x, y, maxlag):
