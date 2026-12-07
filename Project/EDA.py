@@ -82,7 +82,9 @@ def my_filter(A, C, y):
     na=len(A)-1
     return e_hat[na:]
 
-##===== Transform-split=============
+##===== Transform-split============= Only if varance increase or normplot is skew. 
+normplot(waterflowData)
+plot_data(waterflowData, title="look for variance")
 
 """lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
 print(lambda_max)
@@ -104,15 +106,6 @@ def datasplit(start, end, mean_value):
     """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
     return waterflowData[start:end] - mean_value
 
-# The mean comes from the training part only and is used for ALL sets
-mean = np.mean(waterflowData[model_start:model_end])
-
-train_trimmed_wf = datasplit(model_start, model_end, mean_value=mean)
-val_wf1 = datasplit(model_start, val1_end, mean_value=mean)    # training + first validation block
-val_wf2 = datasplit(model_start, val2_end, mean_value=mean)    # training + second validation block
-
-test_mean(train_trimmed_wf)     # should be ~0
-
 """
 plot_data(waterflowData)
 tacf(waterflowData,plotIt=True)
@@ -121,9 +114,10 @@ tacf(train_trimmed_wf,plotIt=True)
 plotACFnPACF(train_trimmed_wf)
 """
 
-# ======Remove the mean of the data =======
+# ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
+# The mean comes from the training part only and is used for ALL sets,  
 mean = np.mean(waterflowData[model_start:model_end])
-#mean = 0
+mean = 0
 train_trimmed_wf = datasplit(start= model_start, end = model_end, mean_value=mean)
 val_wf1 = datasplit(start= model_start, end = val1_end, mean_value=mean)
 val_wf1 = datasplit(start = model_start, end = val2_end, mean_value=mean)
@@ -134,33 +128,52 @@ def ARMA(A_free,C_free,data, noLags=450):
     model_s = estimateARMA(data, A=len(A_free)-1, C=len(C_free)-1,A_free=A_free,C_free=C_free, plot=False)
     e_hat = my_filter(model_s.A, model_s.C, data)
     model_s.summary()
-    #plotACFnPACF(e_hat, noLags = noLags)
-    return e_hat, model_s
+    acf,pacf=plotACFnPACF(e_hat, noLags = noLags, return_val=True)
+    return e_hat, model_s, acf
 
-def res_check_white(res, noLags=450):
+#def res_check_white(res, noLags=450):
     acf_est,_=plotACFnPACF(res, noLags=noLags, signLvl=0.05,return_val=True)
     normplot(res)
     check_if_normal(acf_est[1:], which_test='J')
     whiteness_test(res, alpha=0.05)
 
-# =====ARIMA=====
+# =====TRAINING - ARIMA;SARIMA?=====
 
 """A_free = np.array([1,1,1]+363*[0]+[1,1,1]) #- funkar likta bra med 363 +[1,1]
 C_free = np.array([1,1,1])
 res=ARMA(A_free,C_free,train_trimmed_wf, noLags=450)
 res_check_white(res)"""
 
-#plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data")
+#plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF
 
 d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
+plot_data(d_wf, title="MEAN =0!")
+test_mean(d_wf)
 #plotACFnPACF(d_wf, noLags=450)
 A_free = np.array([1,0,1,0,0,0,0,1])        # start with AR(1) on the differenced data
 C_free = np.array([1,1,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
 
-res, model=ARMA(A_free,C_free,d_wf, noLags=450)
-res_check_white(res)
+res, model, acf=ARMA(A_free,C_free,d_wf, noLags=450)
+check_if_normal(res, which_test='J') # shoud it be acf_est or just res?
+check_if_normal(res,which_test='J') # check residuals, so you can trust the whitness test
+normplot(res) # A complement to the c
+whiteness_test(res, alpha=0.05)
 
-### =======Prediction========####
+
+print(f'Residual varaince= {np.var(res)}') # Check the varaince
+
+plt.plot(res, label="Estimated residuals", alpha=0.7) # Check so the varaince is even
+plt.title(f"ARMA({2},{12}): estimated residuals")
+plt.xlabel("Time")
+plt.ylabel("Amplitude")
+plt.legend()
+plt.grid()
+plt.show()
+
+#pzmap(model.C, model.A, show=False)
+
+
+### =======Prediction==================####
 
 A_star = np.convolve(model.A, [1, -1])
 
@@ -179,25 +192,29 @@ sigma2= np.var(data-y_hat)
 print(sigma2)
 
 for k in (1,15,30):
+    print(f'Prediction k={k}')
     y_hat, y,FK=predict(val_wf1,A_star,model.C,k, cut = True)
     res = (y-y_hat)
-    print(len(y))
-    print(f'  mean of res: {np.mean(res):.3f} expected=0')
+    res_val = res[val1_start:]
+    y_val   = y[val1_start:]
+
+# use res_val in: mean, var, outside-CI %, check_if_normal, whiteness_test, compute_ccf
+    print(f'  mean of res: {np.mean(res_val):.3f} expected=0')
 
     # Q2: theoretical vs estimated variance
     theo_var = sigma2 * np.sum(FK**2)
-    print(f'  theoretical var: {theo_var:.3f}   estimated var: {np.var(res):.3f}') # Using the same varaince???
+    print(f'  theoretical var: {theo_var:.3f}   estimated var: {np.var(res_val):.3f}') # Using the same varaince???
 
     # Q3: 95% confidence intervals
     c_t = 1.96 * np.sqrt(theo_var)                 # theoretical
-    c_true = 1.96 * np.sqrt(np.var(res))           # from the data
-    c_true_low = np.mean(res) - c_true
-    c_true_high = np.mean(res) + c_true
+    c_true = 1.96 * np.sqrt(np.var(res_val))           # from the data
+    c_true_low = np.mean(res_val) - c_true
+    c_true_high = np.mean(res_val) + c_true
     print(f'  theoretical 95% CI: [{-c_t:.3f}, {c_t:.3f}]')
     print(f'  estimated   95% CI: [{c_true_low:.3f}, {c_true_high:.3f}]')
 
     # Q4: percentage outside the theoretical
-    outside = (np.sum(res > c_t) + np.sum(res < -c_t)) / len(res) * 100
+    outside = (np.sum(res_val > c_t) + np.sum(res_val < -c_t)) / len(res_val) * 100
     print(f'  outside CI: {outside:.1f}%  (expected ~5%)')
     
     # Q5: plots
@@ -216,6 +233,11 @@ for k in (1,15,30):
     ax[1].legend(); ax[1].grid(True)
     plt.show()
 
+    if k ==1:
+        print("whitness test for resdiduals, bara för K=1")
+        check_if_normal(res_val, which_test='J')
+        whiteness_test(res_val)
+    
     lags, r = compute_ccf(res,res, maxlag=k + 10)
     plt.figure(figsize=(14, 3))
 
@@ -223,6 +245,8 @@ for k in (1,15,30):
     plt.axvline(k - 1, color='r', ls='--'); plt.axvline(-(k - 1), color='r', ls='--')
     plt.title(f'Covariance of prediction error, k={k} (should be ~0 beyond lag {k-1})')
     plt.grid(True); plt.show()
+    
+    
 
 
 
