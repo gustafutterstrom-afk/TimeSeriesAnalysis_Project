@@ -136,6 +136,9 @@ def ARMA(A_free,C_free,data, noLags=450):
     acf_est,pacf=plotACFnPACF(e_hat, noLags = noLags, return_val=True, titleStr="Residuals")
     return e_hat, model_s, acf_est
 
+# =====Cross-correlation=====
+cross_corr_plot(tempData, waterflowData, max_lag=30)
+cross_corr_plot(nbdData, waterflowData, max_lag=30)
 
 # =====TRAINING - ARIMA;SARIMA?=====
 
