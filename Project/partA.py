@@ -120,7 +120,7 @@ plotACFnPACF(train_trimmed_wf)
 # ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
 # The mean comes from the training part only and is used for ALL sets,  
 mean = np.mean(waterflowData[model_start:model_end])
-#mean = 0
+mean = 0
 train_trimmed_wf = datasplit(start= model_start, end = model_end, mean_value=mean)
 val_wf1 = datasplit(start= model_start, end = val1_end, mean_value=mean)
 val_wf2 = datasplit(start = model_start, end = val2_end, mean_value=mean)
@@ -142,17 +142,17 @@ C_free = np.array([1,1,1])
 res=ARMA(A_free,C_free,train_trimmed_wf, noLags=450)
 res_check_white(res)"""
 
-#plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF, we have a unit root?
+plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF, we have a unit root?
 
 d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
-plot_data(d_wf, title="Differenced training data", t=dates[model_start+1:model_end])
-
+#plot_data(d_wf, title="Differenced training data", t=dates[model_start+1:model_end])
+#d_wf=my_filter(np.array([1]+365*[0]+[-1]), [1], d_wf)
 print(" Mean of the diff.data")
 test_mean(d_wf)
 plotACFnPACF(d_wf, noLags=450)
 A_free = np.array([1,1,1,0,0,0,0,1])        # start with AR(1) on the differenced data
 C_free = np.array([1,0,0,0,0,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
-
+#C_free = np.array([1]+365*[0]+[1])
 res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
 
 check_if_normal(acf_est[1:],which_test='J') # check residuals, so you can trust the whitness test
@@ -176,9 +176,9 @@ plt.show()
 
 
 ### =======Prediction==================####
-
+#A_star = np.convolve([1]+365*[0]+[-1], [1, -1])
+#A_star = np.convolve(model.A, A_star)
 A_star = np.convolve(model.A, [1, -1])
-
 def predict(data,A,C,k, cut = True):
     Fk,Gk = polydiv(C,A,k)
     yhat_k= signal.lfilter(Gk,C,data)
@@ -288,9 +288,11 @@ def evalute (valset, valset_start, valset_end):
         _, var_season, e_season = naive_pred(waterflowData, test_ind, k, season_k=365)
         print(f'  var model: {np.var(res_val):.4f} | naive: {var_naive:.4f} | seasonal naive: {var_season:.4f}')
         print(f'  ratio model/naive: {np.var(res_val)/var_naive:.2f}   model/seasonal: {np.var(res_val)/var_season:.2f}')
-    
-#evalute(val_wf1, val1_start, val1_end)
-evalute(val_wf2, val2_start, val2_end)
+        print(f'  The model explains {100*(1-np.var(res_val, ddof=0)/np.var(y_val, ddof=0)):.1f}% of the variance.')
+        print(f'  Amount predicted by the naive is             {(1 - var_naive/np.var(y_val, ddof=0))*100:5.2f}%')
+
+evalute(val_wf1, val1_start, val1_end)
+#evalute(val_wf2, val2_start, val2_end)
 
 
 """
