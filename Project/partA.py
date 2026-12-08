@@ -172,13 +172,14 @@ plt.legend()
 plt.grid()
 plt.show()
 
-pzmap(model.C, model.A, show=False)
+#pzmap(model.C, model.A, show=False)
 
 
 ### =======Prediction==================####
 #A_star = np.convolve([1]+365*[0]+[-1], [1, -1])
 #A_star = np.convolve(model.A, A_star)
 A_star = np.convolve(model.A, [1, -1])
+print(A_star)
 def predict(data,A,C,k, cut = True):
     Fk,Gk = polydiv(C,A,k)
     yhat_k= signal.lfilter(Gk,C,data)
