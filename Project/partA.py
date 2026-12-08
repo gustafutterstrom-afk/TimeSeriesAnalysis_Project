@@ -31,6 +31,8 @@ from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, bo
 from tsa_lth.modelling import estimateARMA, polydiv, PEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean
 
+from tools import simulate_data, cross_corr_plot
+
 def compute_ccf(x, y, maxlag):
     Cxy = np.correlate(y - np.mean(y), x - np.mean(x), mode='full')
     Cxy = Cxy / (np.std(y) * np.std(x) * len(y))
@@ -193,6 +195,10 @@ y_hat, data, Fk = predict(train_trimmed_wf, A_star,model.C,1)
 sigma2= np.var(data-y_hat)
 print(f'ska stämma överen med ovan {sigma2}')
 
+_, sim_y = simulate_data(
+    n=len(data), seed=42, A1=A_star, C=model.C, var_e=sigma2, bj=False, clipping = 100
+)
+
 def evalute (valset, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
@@ -234,6 +240,7 @@ def evalute (valset, valset_start, valset_end):
         fig, ax = plt.subplots(2, 1, figsize=(14, 7))
         ax[0].plot(t, np.exp(y + mean), label='Waterflow data')
         ax[0].plot(t, np.exp(y_hat + mean), label=f'{k}-step prediction')
+        #ax[0].plot(t[60:], np.exp(sim_y), label='Waterflow data')
         ax[0].fill_between(t, np.exp(y_hat + mean - c_t), np.exp(y_hat + mean + c_t),
                            alpha=0.2, label='95% prediction interval')
         ax[0].axvline(x=t[split], color='red', linestyle=':', label='Prediction starts')
@@ -295,34 +302,5 @@ evalute(val_wf1, val1_start, val1_end)
 #evalute(val_wf2, val2_start, val2_end)
 
 
-"""
-
-A_free = np.array([1, 1, 1] + 362*[0] + [1,1])   # a1, a2, a365 free
-C_free = np.array([1, 1])
-resS = ARMA(A_free, C_free, train_trimmed_wf)
-res_check_white(resS)
-
-d_wf = my_filter(np.array([1, -1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
-A_free = np.array([1, 1])        # start with AR(1) on the differenced data
-C_free = np.array([1, 1])
-
-#A_free = np.array([1,1])
-res=ARMA(A_free,C_free,d_wf, noLags=450)
-
-res_check_white(res)
-
-##===== SARIMA======
-
-A_free=np.array([1,1])
-C_free=np.array([1,1]+362*[0]+[1,1,1])
-C_free1=np.array([1,1])
-A365= np.array([1]+364*[0]+[1,1])# Should be -1 to remove
-#A = np.array([1,1,1])
-#A_star = np.convolve(A365, A)
-deseason_wf_train= my_filter(A365,[1],train_trimmed_wf)
-resS=ARMA(A_free,C_free,deseason_wf_train)
-res_check_white(resS)
-#model_s.summary()
-"""
 
 
