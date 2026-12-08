@@ -31,7 +31,7 @@ importlib.reload(tsa_lth.tests)
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
-from Multi_input import compute_ccf, my_filter, cross_corr_plot
+from tools import compute_ccf, my_filter, cross_corr_plot, simulate_data
 
 
 def compute_ccf(x, y, maxlag):
@@ -139,8 +139,8 @@ def ARMA(A_free,C_free,data, noLags=450):
     return e_hat, model_s, acf_est
 
 # =====Cross-correlation======
-cross_corr_plot(tempData, waterflowData, max_lag=100)
-cross_corr_plot(nbdData, waterflowData, max_lag=100)
+cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
+cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
 
 # =====TRAINING - ARIMA;SARIMA?=====
 
@@ -317,34 +317,5 @@ evalute(val_wf1, val1_start, val1_end)
 #evalute(val_wf2, val2_start, val2_end)
 
 
-"""
-
-A_free = np.array([1, 1, 1] + 362*[0] + [1,1])   # a1, a2, a365 free
-C_free = np.array([1, 1])
-resS = ARMA(A_free, C_free, train_trimmed_wf)
-res_check_white(resS)
-
-d_wf = my_filter(np.array([1, -1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
-A_free = np.array([1, 1])        # start with AR(1) on the differenced data
-C_free = np.array([1, 1])
-
-#A_free = np.array([1,1])
-res=ARMA(A_free,C_free,d_wf, noLags=450)
-
-res_check_white(res)
-
-##===== SARIMA======
-
-A_free=np.array([1,1])
-C_free=np.array([1,1]+362*[0]+[1,1,1])
-C_free1=np.array([1,1])
-A365= np.array([1]+364*[0]+[1,1])# Should be -1 to remove
-#A = np.array([1,1,1])
-#A_star = np.convolve(A365, A)
-deseason_wf_train= my_filter(A365,[1],train_trimmed_wf)
-resS=ARMA(A_free,C_free,deseason_wf_train)
-res_check_white(resS)
-#model_s.summary()
-"""
 
 

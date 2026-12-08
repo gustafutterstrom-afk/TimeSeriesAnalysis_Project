@@ -95,7 +95,7 @@ def my_filter(A, C, y):
     na=len(A)-1
     return e_hat[na:]
 
-def cross_corr_plot(w_t, eps_t, max_lag):
+def cross_corr_plot(w_t, eps_t, max_lag, dataname1, dataname2):
     lags, ccf_vals = compute_ccf(w_t, eps_t, maxlag=max_lag)
     _, ax = plt.subplots() 
     ax.stem(lags, ccf_vals, basefmt=' ')
@@ -104,6 +104,6 @@ def cross_corr_plot(w_t, eps_t, max_lag):
     ax.axhline(-condInt, color='r', linestyle='--')
     ax.set_xlabel('Lag')
     ax.set_ylabel('CCF')
-    ax.set_title('Cross-correlation between w_t and eps_t')
+    ax.set_title(f'Cross-correlation between {dataname1} and {dataname2}')
     plt.grid(True)
     plt.show()
