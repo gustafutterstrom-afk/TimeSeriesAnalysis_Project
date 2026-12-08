@@ -232,10 +232,8 @@ print(f'ska stämma överen med ovan {sigma2}')
 def evalute (valset, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
-        y_hat, y,FK=predict(valset,A_star,model.C,k, cut = False)
+        y_hat, y,FK=predict(valset,A_star,model.C,k, cut = True)
         res = (y-y_hat)
-
-
 
         # CHANGED: split is computed first, and res_val / y_val are cut with it
         cut = len(valset) - len(y)                  # samples removed by predict()

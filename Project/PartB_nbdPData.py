@@ -9,6 +9,7 @@ import scipy.io
 import sys
 import pandas as pd
 import matplotlib.dates as mdates
+from scipy.stats import skew
 
 
 sys.path.append(
@@ -52,13 +53,12 @@ waterflowData = mat_data['waterflowData'].flatten()
 # Daily dates: day 1 = 1 Jan 1988 (same convention as tsa26_benchmark.py)
 dates = pd.date_range(start='1988-01-01', periods=len(nbdData), freq='D')
  
-"""""
-print("Keys in .mat file:", mat_data.keys())
+"""print("Keys in .mat file:", mat_data.keys())
 print(len(nbdData))
 print(len(tempData))
 print(len(waterflowData))
-print(f"Data shape: {nbdData.shape}")
-"""""
+print(f"Data shape: {nbdData.shape}")"""
+
 
 # ==========Plot the data=======
 def plot_data(data, title="", xlable="", ylable="", t=None):
@@ -85,19 +85,35 @@ def my_filter(A, C, y):
     na=len(A)-1
     return e_hat[na:]
 
-##===== Transform-split===
+
 #========== Only if varance increase or normplot is skew. 
 
-#plot_data(waterflowData, title="look for variance-välj transform")
 plot_data(nbdData, title=" NbdData")
 # Identify missing values (-1)
 missing = (nbdData == -1)
+zero_nbr = (nbdData == 0)
 
 # Total number of missing values
 n_missing = missing.sum()
+zeros = zero_nbr.sum()
 print(n_missing, "of", len(nbdData))
+print(zeros, "of", len(nbdData))
+print(zeros+n_missing, "total")
+print("% no percip:",(zeros+n_missing)/len(nbdData))
+nbdData_wminus = nbdData.copy()
+nbdData_wminus[nbdData_wminus == -1] = 0
+df = pd.DataFrame({
+    "date": dates,
+    "precipitation": nbdData_wminus
+})
+df["date"] = pd.to_datetime(df["date"])
+df = df.set_index("date")
+total_precipitation = df["precipitation"].sum()
+print("Total precipitation:", total_precipitation, "mm")
+annual_precipitation = df["precipitation"].resample("YE").sum()
+print(annual_precipitation)
 
-# Find consecutive runs of missing values
+"""# Find consecutive runs of missing values
 d = np.diff(np.concatenate(([0], missing.astype(int), [0])))
 
 starts = np.where(d == 1)[0]
@@ -109,15 +125,49 @@ print("Number of gaps:", len(run_lengths))
 print("Longest gap:", run_lengths.max() if len(run_lengths) else 0)
 print("Gap lengths:", run_lengths)
 
+df = pd.DataFrame({'missing': missing, 'month': dates.month}, index=dates)
 
+# 1. % missing per calendar month (all years pooled)
+by_month = df.groupby('month')['missing'].mean() * 100
+print(by_month.round(1))
 
-#lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
+# 2. % missing per year-month
+by_ym = df['missing'].groupby(df.index.to_period('M')).mean() * 100
+
+# 4. Plots
+fig, ax = plt.subplots(3, 1, figsize=(12, 9))
+
+ax[0].plot(dates, missing.astype(int), drawstyle='steps')
+ax[0].set_title('Missing days (1 = missing)')
+
+ax[1].bar(by_month.index, by_month.values)
+ax[1].set_xticks(range(1, 13))
+ax[1].set_xlabel('Month')
+ax[1].set_title('% missing per calendar month')
+
+ax[2].bar(range(len(by_ym)), by_ym.values)
+ax[2].set_xticks(range(0, len(by_ym), 6))
+ax[2].set_xticklabels([str(x) for x in by_ym.index[::6]], rotation=45)
+ax[2].set_title('% missing per year-month')
+
+plt.tight_layout()
+plt.show()
+
+print(nbdData[:50])          # first 50 values"""
+
+lambda_max, offsetValue = box_cox(nbdData_wminus, plotIt=True, transform=False)
 #print(lambda_max)
-#normplot(tempData) #Use this in the report to motivate why transform
-check_stationarity(nbdData)
-#tempData= np.log(tempData)
-#plot_data(tempData)
+#normplot(nbdData_wminus) #Use this in the report to motivate why transform
 
+skewness = skew(nbdData_wminus, nan_policy='omit')
+print("Skewness:", skewness)
+#nbdData_wminus= np.log1p(nbdData_wminus)
+skewness = skew(nbdData_wminus, nan_policy='omit')
+print("Skewness:", skewness)
+#normplot(nbdData_wminus)
+
+check_stationarity(nbdData_wminus)
+test_mean(nbdData_wminus)
 
 ##===== Data-split=============
 model_start = 0 # 365
@@ -142,11 +192,11 @@ plotACFnPACF(train_trimmed_wf)
 
 # ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
 # The mean comes from the training part only and is used for ALL sets,  
-mean = np.mean(nbdData[model_start:model_end])
-#mean = 0
-train_trimmed_wf = datasplit(nbdData,start= model_start, end = model_end, mean_value=mean)
-val_wf1 = datasplit(nbdData,start= model_start, end = val1_end, mean_value=mean)
-val_wf2 = datasplit(nbdData,start = model_start, end = val2_end, mean_value=mean)
+mean = np.mean(nbdData_wminus[model_start:model_end])
+mean = 0
+train_trimmed_wf = datasplit(nbdData_wminus,start= model_start, end = model_end, mean_value=mean)
+val_wf1 = datasplit(nbdData_wminus,start= model_start, end = val1_end, mean_value=mean)
+val_wf2 = datasplit(nbdData_wminus,start = model_start, end = val2_end, mean_value=mean)
 
 
 def ARMA(A_free,C_free,data, noLags=450):
@@ -163,54 +213,37 @@ def ARMA(A_free,C_free,data, noLags=450):
 
 # =====TRAINING - ARIMA;SARIMA?=====
 
-"""A_free = np.array([1,1,1]+363*[0]+[1,1,1]) #- funkar likta bra med 363 +[1,1]
-C_free = np.array([1,1,1])
-res=ARMA(A_free,C_free,train_trimmed_wf, noLags=450)
-res_check_white(res)"""
-
 
 plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF, we have a unit root?
 print(f'N/4={len(train_trimmed_wf)//4}')
-d_wf = my_filter(np.array([1]+364*[0]+[-1]), [1], train_trimmed_wf)   # y(t) - y(t-1) [1]+364*[0]+[-1]
+#d_wf = my_filter(np.array([1]+364*[0]+[-1]), [1], train_trimmed_wf)   # y(t) - y(t-1) [1]+364*[0]+[-1]
 
-n_lost = len(train_trimmed_wf) - len(d_wf)          
-plot_data(d_wf, title="Differenced training data", t=dates[model_start+n_lost:model_end])
+#n_lost = len(train_trimmed_wf) - len(d_wf)          
+#plot_data(train_trimmed_wf, title="Differenced training data", t=dates[model_start:model_end])
 
 print(" Mean of the diff.data")
-test_mean(d_wf)
-print(f'N/4={len(d_wf)//4}')
-plotACFnPACF(d_wf, noLags=450)
-A_free = np.zeros(157)
-A_free[0] = 1
+test_mean(train_trimmed_wf)
+print(f'N/4={len(train_trimmed_wf)//4}')
+#plotACFnPACF(train_trimmed_wf, noLags=450)
 
-# Dessa kommer från differeinering med 1,-1
-#A_free[2] = 1
-#A_free[156] = 1
-########
-
-### För års diff - som ger bättre resultat
-A_free = np.zeros(2)
+### 
+A_free = np.zeros(3)
 A_free[0] = 1
-A_free[1] = 1#
+A_free[1] = 1
+A_free[2] = 1
 ####
 
-# Dessa kommer från differeinering med 1,-1
-#C_free = np.zeros(4)
-#C_free[0] = 1
-#C_free[1] = 1
-#C_free[2] = 1
-#C_free[3] = 1
-##########
 
 ### För differentigering med 365
-C_free = np.zeros(367)
+C_free = np.zeros(3)
 C_free[0] = 1
-C_free[365] = 1
-C_free[366] = 1
+C_free[1] = 1
+
+
 ########
 
 
-res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
+res, model, acf_est=ARMA(A_free,C_free,train_trimmed_wf, noLags=50)
 
 check_if_normal(acf_est[1:],which_test='J') # check residuals, so you can trust the whitness test
 normplot(acf_est[1:], titleStr="Är acf koeff normala?") # A complement to the c
@@ -229,12 +262,13 @@ plt.legend()
 plt.grid()
 plt.show()
 
-#pzmap(model.C, model.A, show=False)
+roots = pzmap(model.C, model.A, show=True, return_val=True)
+print(roots)
 
 
 ### =======Prediction==================####
 
-A_star = np.convolve(model.A,[1]+364*[0]+[-1] )# [1]+364*[0]+[-1]
+#A_star = np.convolve(model.A,[1]+364*[0]+[-1] )# [#1]+364*[0]+[-1]
 
 def predict(data,A,C,k, cut = True):
     Fk,Gk = polydiv(C,A,k)
@@ -246,17 +280,15 @@ def predict(data,A,C,k, cut = True):
     return yhat_k[cut:],data[cut:], Fk
 
 
-y_hat, data, Fk = predict(train_trimmed_wf, A_star,model.C,1)
+y_hat, data, Fk = predict(train_trimmed_wf, model.A,model.C,1)
 sigma2= np.var(data-y_hat)
 print(f'ska stämma överen med ovan {sigma2}')
 
 def evalute (valset, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
-        y_hat, y,FK=predict(valset,A_star,model.C,k, cut = True)
+        y_hat, y,FK=predict(valset,model.A,model.C,k, cut = True)
         res = (y-y_hat)
-
-
 
         # CHANGED: split is computed first, and res_val / y_val are cut with it
         cut = len(valset) - len(y)                  # samples removed by predict()
@@ -267,16 +299,17 @@ def evalute (valset, valset_start, valset_end):
         assert len(res_val) == N_val                 # ADDED: sanity check
 
         test_ind = np.arange(model_start + cut, model_start + cut + len(y))
-        ynaive, var_naive,  e_naive  = naive_pred(tempData, test_ind, k)# Last observed value!
-        ynaiveS, var_season, e_season = naive_pred(tempData, test_ind, k, season_k=365)
+        rain_orig = nbdData_wminus         # nbdData_wminus is log1p here
+        ynaive, var_naive,  e_naive  = naive_pred(rain_orig, test_ind, k)# Last observed value!
+        ynaiveS, var_season, e_season = naive_pred(rain_orig, test_ind, k, season_k=365)
 
         print(f'  mean of res: {np.mean(res_val):.3f} expected=0')
 
         # Q2: theoretical vs estimated variance
         theo_var = sigma2 * np.sum(FK**2)
         print(f'  theoretical var: {theo_var:.3f}   residual estimated var: {np.var(res_val):.3f}')
-        print(f'  The variance of the validations data is    {np.var(y_val):7.2f}')
-        print(f'  The model explains {100*(1-np.var(res_val, ddof=0)/np.var(y_val, ddof=0)):.1f}% of the variance.')
+        print(f'  The variance of the validations data is    {np.var(y_val):7.2f} (log domain)')
+        print(f'  The model explains {100*(1-np.var(res_val, ddof=0)/np.var(y_val, ddof=0)):.1f}% of the variance. (log domain).')
         # Q3: 95% confidence intervals
         c_t = 1.96 * np.sqrt(theo_var)                 # theoretical
         c_true = 1.96 * np.sqrt(np.var(res_val))           # from the data
@@ -292,21 +325,26 @@ def evalute (valset, valset_start, valset_end):
         # Q5: plots
         # ADDED: one date per sample in y (predict() removed the first `cut` samples)
         t = dates[model_start + cut : model_start + cut + len(y)]
+        y_o      = y + mean
+        yhat_o   = y_hat + mean
+        lo_o     = y_hat + mean - c_t       # monotone transform keeps the 95% coverage
+        hi_o     = y_hat + mean + c_t
+
 
         fig, ax = plt.subplots(2, 1, figsize=(14, 7))
-        ax[0].plot(t, y + mean, label='Tempdata')
-        ax[0].plot(t, y_hat + mean, label=f'{k}-step prediction')
+        ax[0].plot(t,y_o, label='Tempdata')
+        ax[0].plot(t, yhat_o, label=f'{k}-step prediction')
         ax[0].plot(t, ynaive, label=f'{k}-step naive prediction')
         ax[0].plot(t, ynaiveS, ':',  label='Seasonal naive (365)')
-        ax[0].fill_between(t, y_hat + mean - c_t, y_hat + mean + c_t,
+        ax[0].fill_between(t, lo_o, hi_o,
                            alpha=0.2, label='95% prediction interval')
         ax[0].axvline(x=t[split], color='red', linestyle=':', label='Prediction starts')
-        ax[0].set_ylabel('Temp'); ax[0].legend(); ax[0].grid(True)
+        ax[0].set_ylabel('Precipitation [mm]'); ax[0].legend(); ax[0].grid(True)
 
-        ax[1].plot(t, res, label='prediction error')
+        ax[1].plot(t, res, label='prediction error (log1p domain)')
         ax[1].axhline(c_t, color='r', ls='--'); ax[1].axhline(-c_t, color='r', ls='--')
         ax[1].axvline(x=t[split], color='red', linestyle=':')
-        ax[1].set_ylabel('Error'); ax[1].legend(); ax[1].grid(True)
+        ax[1].set_ylabel('Error (log1p)'); ax[1].legend(); ax[1].grid(True)
 
         for a in ax:                                                 # ADDED: year ticks
             a.xaxis.set_major_locator(mdates.YearLocator())
@@ -352,18 +390,18 @@ def evalute (valset, valset_start, valset_end):
         
         ### ========Model vs naive, validation window only =========
         v = slice(split, split + N_val)
-        y_true    = y[v] + mean              # validation data, original domain
+        y_true   = y[v] + mean          # validation data, original domain
+        y_model   = y_hat[v] + mean
         ynaive_v  = ynaive[v]
         ynaiveS_v = ynaiveS[v]
 
         # sanity check, should print True
-        print(f'  alignment check: {np.allclose(ynaive_v, tempData[valset_start - k : valset_end - k])}')
-
-        e_model  = res_val                   # y - y_hat (the mean cancels)
+        print(np.allclose(ynaive_v, nbdData_wminus[valset_start - k : valset_end - k]))
+        e_model  = y_true-y_model                   # y - y_hat (the mean cancels)
         e_naive_v  = y_true - ynaive_v
         e_season_v = y_true - ynaiveS_v
 
-        var_y = np.var(y_val)                # variance of the validation data (same as np.var(y_true))
+        var_y = np.var(y_true)                # variance of the validation data (same as np.var(y_true))
 
         # variance of the errors (as in your original prints)
         v_model, v_naive, v_season = np.var(e_model), np.var(e_naive_v), np.var(e_season_v)
@@ -377,8 +415,8 @@ def evalute (valset, valset_start, valset_end):
         print(f'  The naive explains          {100*(1 - m_naive/var_y):6.1f}%')
         print(f'  The seasonal naive explains {100*(1 - m_season/var_y):6.1f}%')
 
-#evalute(val_wf1, val1_start, val1_end)
-evalute(val_wf2, val2_start, val2_end)
+evalute(val_wf1, val1_start, val1_end)
+#evalute(val_wf2, val2_start, val2_end)
 """
 
 A_free = np.array([1, 1, 1] + 362*[0] + [1,1])   # a1, a2, a365 free

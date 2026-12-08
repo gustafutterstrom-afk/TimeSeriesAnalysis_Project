@@ -172,7 +172,7 @@ plt.legend()
 plt.grid()
 plt.show()
 
-#pzmap(model.C, model.A, show=False)
+pzmap(model.C, model.A, show=False)
 
 
 ### =======Prediction==================####
