@@ -44,6 +44,8 @@ def compute_ccf(x, y, maxlag):
 
 # =============Load  data==================
 data = '/Users/gustafutterstrom/Desktop/Utbildning/Progg/ClonedRepos/TimeSeriesAnalysis_Project/Project/projectData26.mat'
+data = os.path.join(os.path.dirname(os.path.abspath(__file__)), "projectData26.mat")
+
 mat_data = scipy.io.loadmat(data)
 nbdData = mat_data['nbdData'].flatten()
 tempData = mat_data['tempData'].flatten()
