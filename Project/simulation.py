@@ -1,0 +1,80 @@
+# Import necessary libraries
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import signal
+import sys
+import os
+import importlib
+import scipy.io
+
+# Add path to tsa_lth library
+sys.path.append(os.path.abspath(os.path.join(os.getcwd(), '..', 'TimeSeriesAnalysis-main', 'TimeSeriesAnalysis-main')))
+
+from tsa_lth.analysis import plotACFnPACF, normplot, pzmap, kovarians, xcorr
+from tsa_lth.modelling import estimateARMA, polydiv, estimateBJ, PEM
+from tsa_lth.tests import whiteness_test, check_if_normal
+from scipy.stats import norm
+
+# Set data directory
+DATA_DIR = os.path.join(os.getcwd(), '..', 'data')
+
+
+def simulate_data(
+    n, seed=0, A1=None, A2=None, B=None, C=None,
+    A3=None, C3=None, var_w=2.0, var_e=1.5,
+    clipping=None, bj=False
+):
+    """
+    Simulate n samples after discarding a burn-in period.
+
+    bj=False: ARMA model
+        y = (C / A1)e
+
+    bj=True: Box-Jenkins model
+        x = (C3 / A3)w
+        y = (B / A2)x + (C / A1)e
+
+    Returns
+    -------
+    x : ndarray or None
+        Input signal for BJ; None for ARMA.
+    y : ndarray
+        Simulated output, containing n samples.
+    """
+    rng = np.random.default_rng(seed)
+    burn_in = 100 if clipping is None else clipping
+
+    if n <= 0 or burn_in < 0:
+        raise ValueError("n must be positive and clipping non-negative.")
+    if var_e < 0 or var_w < 0:
+        raise ValueError("Noise variances must be non-negative.")
+
+    total = n + burn_in
+
+    # Noise-model polynomials: used for both ARMA and BJ
+    A1 = np.asarray(A1 if A1 is not None else [1.0, -0.65])
+    C = np.asarray(C if C is not None else [1.0])
+
+    # External input: only generated for BJ
+    x = None
+    if bj:
+        A3 = np.asarray(A3 if A3 is not None else [1.0, 0.5])
+        C3 = np.asarray(C3 if C3 is not None else [1.0, -0.3, 0.2])
+        A2 = np.asarray(A2 if A2 is not None else [1.0, 0.90, 0.78])
+        B = np.asarray(B if B is not None else [0, 0, 0, 0, 0.4])
+
+        w = np.sqrt(var_w) * rng.standard_normal(total)
+        x = signal.lfilter(C3, A3, w)
+
+    # ARMA noise contribution
+    e = np.sqrt(var_e) * rng.standard_normal(total)
+    y = signal.lfilter(C, A1, e)
+
+    # Add input contribution for BJ
+    if bj:
+        y += signal.lfilter(B, A2, x)
+        x = x[burn_in:]
+
+    y = y[burn_in:]
+
+    return x, y
