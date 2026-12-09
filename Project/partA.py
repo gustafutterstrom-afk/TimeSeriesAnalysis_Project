@@ -302,6 +302,20 @@ def evalute (valset, valset_start, valset_end):
 evalute(val_wf1, val1_start, val1_end)
 #evalute(val_wf2, val2_start, val2_end)
 
+# Save beside your modelling script.
+model_path = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "waterflow_model.npz",
+)
+
+np.savez(
+    model_path,
+    A=np.asarray(model.A, dtype=float),
+    C=np.asarray(model.C, dtype=float),
+)
+
+print("Saved model to:", model_path)
+
 
 
 
