@@ -376,7 +376,7 @@ evalute(val_wf1, val1_start, val1_end)
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "temperature_model.npz"),
-    A=model.A,
+    A=A_star,
     C=model.C,
     mean=float(mean),
 )
