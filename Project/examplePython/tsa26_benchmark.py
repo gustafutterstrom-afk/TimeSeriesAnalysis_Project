@@ -9,7 +9,7 @@ from datetime import date
 import numpy as np
 from scipy.io import loadmat
 
-SUBMISSION = 'example_submission.py'  # your file, in the same folder as this one and projectData26.mat
+SUBMISSION = 'submission_file.py'  # your file, in the same folder as this one and projectData26.mat
 PERIODS = ['1992-02-13', '1992-07-01', '1993-03-04']  # first day of each test period
 PERIOD_DAYS = 14  # days in each test period
 K = [15, 30]
@@ -21,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 def run(path):
     solutions = runpy.run_path(path)  
-    mat = loadmat(os.path.join(HERE, 'projectData26.mat'))
+    mat = loadmat(os.path.join(HERE,'..','projectData26.mat'))
     data = {'waterflow': mat['waterflowData'].ravel(), 'temp': mat['tempData'].ravel(), 'nbd': mat['nbdData'].ravel()}
     starts = [(date.fromisoformat(d) - date(1988, 1, 1)).days + 1 for d in PERIODS]  # day 1 = 1 Jan 1988
 
