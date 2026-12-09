@@ -1,6 +1,5 @@
 # Import necessary libraries
 import numpy as np
-import matplotlib.pyplot as plt
 from scipy import signal
 import sys
 import os
@@ -11,6 +10,20 @@ import pandas as pd
 import matplotlib.dates as mdates
 from scipy.stats import skew
 
+PLOT = False  # True to show plots, False to hide them
+
+import matplotlib
+
+if not PLOT:
+    matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+
+if not PLOT:
+    def disabled_show(*args, **kwargs):
+        plt.close("all")
+
+    plt.show = disabled_show
 
 sys.path.append(
     os.path.join(
@@ -32,16 +45,7 @@ importlib.reload(tsa_lth.tests)
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
-from tools import simulate_data, cross_corr_plot
-
-
-def compute_ccf(x, y, maxlag):
-    Cxy = np.correlate(y - np.mean(y), x - np.mean(x), mode='full')
-    Cxy = Cxy / (np.std(y) * np.std(x) * len(y))
-    lags = np.arange(-maxlag, maxlag + 1)
-    mid = len(Cxy) // 2
-    Cxy = Cxy[mid - maxlag:mid + maxlag + 1]
-    return lags, Cxy
+from tools import simulate_data, cross_corr_plot, compute_ccf, my_filter
 
 # =============Load  data==================
 data = os.path.join(os.path.dirname(os.path.abspath(__file__)), "projectData26.mat")
@@ -53,7 +57,7 @@ waterflowData = mat_data['waterflowData'].flatten()
 # Daily dates: day 1 = 1 Jan 1988 (same convention as tsa26_benchmark.py)
 dates = pd.date_range(start='1988-01-01', periods=len(nbdData), freq='D')
  
-"""print("Keys in .mat file:", mat_data.keys())
+"""
 print(len(nbdData))
 print(len(tempData))
 print(len(waterflowData))
@@ -78,12 +82,6 @@ def plot_data(data, title="", xlable="", ylable="", t=None):
     plt.tight_layout()
     plt.show()
     plt.close()
-
-def my_filter(A, C, y):
-    
-    e_hat = signal.lfilter(A, C, y)
-    na=len(A)-1
-    return e_hat[na:]
 
 
 #========== Only if varance increase or normplot is skew. 
@@ -425,6 +423,15 @@ np.savez(
     C=model.C,
     mean=float(mean),  # Currently zero in your script
 )
+
+def print_np(name, p):
+    vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
+    print(f"{name} = np.array([{vals}])")
+
+print_np("A", model.A)
+print_np("C", model.C)
+print("MEAN", mean)
+
 
 """
 
