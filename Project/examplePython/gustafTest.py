@@ -2,8 +2,9 @@ import numpy as np
 from scipy.signal import lfilter
 
 # ---------- Solution A: hardcoded ARMA ----------
-A = np.array([1.000000, -0.082599, 0.123554, 0.000000, 0.000000, 0.000000, 0.000000, -0.089558])
+A_diff = np.array([1.000000, -0.082599, 0.123554, 0.000000, 0.000000, 0.000000, 0.000000, -0.089558])
 C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
+A = np.convolve(A_diff, [1, -1])   # A_star: includes the unit root from differencing
 MU = 0.0          # set to your modelling-window mean (transformed domain)
 USE_LOG = True   # set to match your model
 N_HIST = 400
