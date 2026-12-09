@@ -88,17 +88,24 @@ def solutionA(p):
 
 
 def solutionB(p):
-    y = np.asarray(p["temp"], dtype=float).ravel()
+    y_temp = np.asarray(p["temp"], dtype=float).ravel()
+    y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
     k = int(p["k"])
+
     C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
     A_temp = np.array([1.0, -0.7286393746528835])
     mean_temp = 7.5349459305634605
-    y = y-mean_temp
+    y_temp = y_temp-mean_temp
     D365 = np.array([1.0, *np.zeros(364), -1.0])
     A_star = np.convolve(A_temp, D365)
-    pred_temp=predict_variable(y,k,A_star,C_temp,log_flag=False)
+    pred_temp=predict_variable(y_temp,k,A_star,C_temp,log_flag=False)
 
-    return [p['waterflow'][-1], pred_temp+mean_temp, p['nbd'][-1]]
+
+    A_nbd = np.array([1.000000, -1.149465, 0.151007])
+    C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
+    pred_nbd=predict_variable(y_nbd,k,A_nbd,C_nbd,log_flag=False)
+
+    return [p['waterflow'][-1], pred_temp+mean_temp, pred_nbd]
 
 state = {'days': 0}  # variables kept between days (calls
 
