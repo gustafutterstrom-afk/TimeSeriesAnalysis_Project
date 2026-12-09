@@ -32,7 +32,7 @@ importlib.reload(tsa_lth.tests)
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
-from Multi_input import compute_ccf, my_filter, cross_corr_plot
+from tools import simulate_data, cross_corr_plot
 
 
 def compute_ccf(x, y, maxlag):
@@ -44,7 +44,7 @@ def compute_ccf(x, y, maxlag):
     return lags, Cxy
 
 # =============Load  data==================
-data = '/Users/gustafutterstrom/Desktop/Utbildning/Progg/ClonedRepos/TimeSeriesAnalysis_Project/Project/projectData26.mat'
+data = os.path.join(os.path.dirname(os.path.abspath(__file__)), "projectData26.mat")
 mat_data = scipy.io.loadmat(data)
 nbdData = mat_data['nbdData'].flatten()
 tempData = mat_data['tempData'].flatten()
@@ -417,6 +417,15 @@ def evalute (valset, valset_start, valset_end):
 
 evalute(val_wf1, val1_start, val1_end)
 #evalute(val_wf2, val2_start, val2_end)
+
+np.savez(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                 "nbd_model.npz"),
+    A=model.A,
+    C=model.C,
+    mean=float(mean),  # Currently zero in your script
+)
+
 """
 
 A_free = np.array([1, 1, 1] + 362*[0] + [1,1])   # a1, a2, a365 free
