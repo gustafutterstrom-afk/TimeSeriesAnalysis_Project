@@ -1,31 +1,73 @@
-from pathlib import Path
-
 import numpy as np
 from scipy import signal
+from scipy.signal import lfilter
+from pathlib import Path
+
 
 
 # Load fitted coefficients once when the benchmark loads this file.
-MODEL_PATH = Path(__file__).resolve().with_name("waterflow_model.npz")
+#MODEL_PATH = Path(__file__).resolve().with_name("waterflow_model.npz")
+def equal_length(*args):
+    """
+    Transforms a series of iterables to ensure they all have equal lengths by padding shorter iterables with zeros.
 
-with np.load(MODEL_PATH) as fitted:
-    A = np.asarray(fitted["A"], dtype=float).ravel()
-    C = np.asarray(fitted["C"], dtype=float).ravel()
+    Args:
+    *args (iterables): Variable-length iterable arguments. All iterables must be of the same or various lengths.
 
-if not (np.isclose(A[0], 1.0) and np.isclose(C[0], 1.0)):
-    raise ValueError("Expected A and C to have leading coefficient 1.")
+    Returns:
+    tuple: A tuple of lists, where each list corresponds to an input iterable, padded with zeros to ensure all lists are of equal length.
+    """
+    lengths = [len(arg) for arg in args]
+    max_length = max(lengths)
+    
+    out_args = []
+    for arg in args:
+        out = [0] * max_length
+        out[:len(arg)] = arg
+        out_args.append(out)
+    
+    return tuple(out_args)
 
-def load_input_model(filename):
-    path = Path(__file__).resolve().with_name(filename)
+def polydiv(C, A, k):
+    """
+    Computes the polynomial division C(z) = A(z)*F(z) + z^{-k}*G(z).
 
-    with np.load(path) as fitted:
-        a = np.asarray(fitted["A"], dtype=float).ravel()
-        c = np.asarray(fitted["C"], dtype=float).ravel()
-        mean_value = float(fitted["mean"].item())
+    Parameters:
+    - C (array): Dividend polynomial C(z).
+    - A (array): Divisor polynomial A(z).
+    - k (int): Degree of the monomial z^{-k} that multiplies G(z).
 
-    if not (np.isclose(a[0], 1.0) and np.isclose(c[0], 1.0)):
-        raise ValueError("Expected leading coefficients A[0] = C[0] = 1.")
+    Returns:
+    - F (array): Quotient polynomial F(z) in the division.
+    - G (array): Remainder polynomial G(z) after performing the division.
+    """
+    C,A = equal_length(C,A)
+    v = np.concatenate(([1],np.zeros(k-1)))
+    F,G = signal.deconvolve(np.convolve(v,C),A)
+    return F,G
 
-    return a, c, mean_value
+def predict_variable(data, k, A, C, log_flag=True):
+
+
+    # Transform data if log_flag is True
+    if log_flag:
+        y_model = np.log(data)
+    else:
+        y_model = data
+
+    Fk, Gk = polydiv(C, A, k)
+
+    y_extended = np.concatenate((y_model, np.zeros(k)))
+    yhat_k = signal.lfilter(Gk, C, y_extended)
+
+    # Transform prediction back if necessary
+    if log_flag:
+        prediction = np.exp(yhat_k[-1])
+    else:
+        prediction = yhat_k[-1]
+
+    return float(prediction)
+
 
 def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
@@ -36,154 +78,148 @@ def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
     k = int(p["k"])
 
-    if k < 1:
-        raise ValueError("k must be positive.")
-    if not np.all(np.isfinite(y)) or np.any(y <= 0):
-        raise ValueError("Log transformation requires finite, positive flow.")
-
-    log_y = np.log(y)
-
-    # Identical to np.diff(log_y).
-    v = my_filter([1, -1], [1], log_y)
-
-    ar_order = len(A) - 1
-    ma_order = len(C) - 1
-
-    # my_filter will remove ar_order samples from the innovations.
-    if len(v) < max(1, ar_order + ma_order):
-        raise ValueError("Insufficient history after filtering.")
-
-    innovations = my_filter(A, C, v)
-
-    v_history = list(v)
-    e_history = list(innovations)
-    predicted_differences = []
-
-    for _ in range(k):
-        ar_part = -sum(
-            A[j] * v_history[-j]
-            for j in range(1, len(A))
-        )
-
-        ma_part = sum(
-            C[j] * e_history[-j]
-            for j in range(1, len(C))
-        )
-
-        v_next = ar_part + ma_part
-
-        predicted_differences.append(v_next)
-        v_history.append(v_next)
-
-        # Expected future innovations are zero.
-        e_history.append(0.0)
-
-    # Undo differencing, then the log transformation.
-    log_forecast = log_y[-1] + np.sum(predicted_differences)
-    return float(np.exp(log_forecast))
-
-TEMP_A, TEMP_C, TEMP_MEAN = load_input_model("temperature_model.npz")
-NBD_A, NBD_C, NBD_MEAN = load_input_model("nbd_model.npz")
+    C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
+    A = np.array([1.000000, -1.082599, 0.206152, -0.123554, 0.000000, 0.000000, 0.000000, -0.089558, 0.089558])
 
 
-def forecast_arma(v, a, c, k):
-    """Return forecasts for steps 1,...,k of A(z)v = C(z)e."""
-    v = np.asarray(v, dtype=float).ravel()
-    k = int(k)
+    pred=predict_variable(y, k, A, C, log_flag=True)
+    return pred
 
-    if k < 1:
-        raise ValueError("k must be positive.")
-    if not np.all(np.isfinite(v)):
-        raise ValueError("Input history contains non-finite values.")
+def predict_bj(waterflow, temperature, temp_forecasts, model):
+    """
+    Predict waterflow k steps ahead, given temperature forecasts
+    for steps 1,...,k.
 
-    ar_order = len(a) - 1
-    ma_order = len(c) - 1
+    Model:
+        y - y_mean = (B/F)(temperature - x_mean) + (C/D)e
 
-    # my_filter removes ar_order initial innovation estimates.
-    if len(v) < max(1, ar_order + ma_order):
-        raise ValueError("Insufficient history after filtering.")
+    Uses the existing polydiv implementation in your submission.
+    """
+    y = np.asarray(waterflow, dtype=float).ravel()
+    x = np.asarray(temperature, dtype=float).ravel()
+    xhat = np.asarray(temp_forecasts, dtype=float).ravel()
 
-    v_history = list(v)
-    e_history = list(my_filter(a, c, v))
-    forecasts = []
+    if len(y) != len(x):
+        raise ValueError("Input and output histories must be aligned.")
+    if len(xhat) == 0:
+        raise ValueError("Provide temperature forecasts for steps 1,...,k.")
 
-    for _ in range(k):
-        ar_part = -sum(
-            a[j] * v_history[-j]
-            for j in range(1, len(a))
-        )
-        ma_part = sum(
-            c[j] * e_history[-j]
-            for j in range(1, len(c))
-        )
+    k = len(xhat)
+    n = len(y)
 
-        prediction = ar_part + ma_part
+    B = np.asarray(model["B"], dtype=float)
+    F = np.asarray(model["F"], dtype=float)
+    C = np.asarray(model["C"], dtype=float)
+    D = np.asarray(model["D"], dtype=float)
 
-        forecasts.append(prediction)
-        v_history.append(prediction)
-        e_history.append(0.0)
+    # Centre using the means from BJ model fitting.
+    y_centred = y - model["y_mean"]
+    x_extended = np.concatenate([x, xhat]) - model["x_mean"]
 
-    return np.asarray(forecasts)
+    # Input contribution: historical values followed by forecasts.
+    input_contribution = signal.lfilter(B, F, x_extended)
 
+    # Remaining historical disturbance v = (C/D)e.
+    v = y_centred - input_contribution[:n]
 
-def forecast_temperature(history, k):
-    """Return temperature forecasts for steps 1,...,k."""
-    temperature = np.asarray(history, dtype=float).ravel()
-    centred = temperature - TEMP_MEAN
-    season = 365
+    # Predict v using exactly your polynomial-division method.
+    _, Gk = polydiv(C, D, k)
 
-    # D(z) = 1 - z^(-365).
-    difference = np.zeros(season + 1)
-    difference[0] = 1.0
-    difference[-1] = -1.0
+    # Your polydiv returns Gk with the k-step delay retained.
+    # Extend the history to evaluate the forecast at time n+k.
+    v_extended = np.concatenate([v, np.zeros(k)])
+    vhat = signal.lfilter(Gk, C, v_extended)[-1]
 
-    v = my_filter(difference, [1.0], centred)
-    v_forecasts = forecast_arma(v, TEMP_A, TEMP_C, k)
+    # Combine the predicted input response and disturbance.
+    return float(
+        model["y_mean"]
+        + input_contribution[-1]
+        + vhat
+    )
 
-    # Undo seasonal differencing.
-    # Appending forecasts also supports horizons longer than 365 days.
-    level_history = list(centred)
-    forecasts = []
+# Fitted BJ numerator: nonzero coefficients at lags 0, 5, 26, 39, 62.
+BJ_B = np.zeros(63, dtype=float)
+BJ_B[[0, 5, 26, 39, 62]] = [
+    -0.022822671342473753,
+    -0.07107331203398358,
+     0.019119631306325473,
+     0.011465757725028435,
+    -0.04935394303802994,
+]
 
-    for v_next in v_forecasts:
-        level_next = v_next + level_history[-season]
-        level_history.append(level_next)
-        forecasts.append(level_next + TEMP_MEAN)
+BJ_MODEL = {
+    'B': [-0.032923333509388066, 0.0, 0.0, 0.0, 0.0, -0.07875473553119001, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.013382192784183011, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.04029893545994803, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    'F': [1.0, -0.22560778019664812, -0.6984264666805073],
+    'C': [1.0, 0.0, 0.0, 0.19275026873318438],
+    'D': [1.0, -1.0574211222303358, 0.0, 0.07540114682243111],
+    'x_mean': 7.592935779816513,
+    'y_mean': 20.395871559633026,
+}
 
-    return np.asarray(forecasts)
+# Temperature forecasting model.
+TEMP_A = np.array([1.0, -0.7286393746528835])
+TEMP_C = np.array([
+    1.0,
+    *np.zeros(364),
+    -0.5948083071603908,
+    0.02795414378177914,
+])
+TEMP_MEAN = 7.5349459305634605
 
+D365 = np.array([1.0, *np.zeros(364), -1.0])
+TEMP_A_STAR = np.convolve(TEMP_A, D365)
 
-def forecast_nbd(history, k):
-    """Return NBD forecasts using the preprocessing in your script."""
-    nbd = np.asarray(history, dtype=float).ravel().copy()
-
-    # Reproduce your current treatment of the -1 values.
-    nbd[nbd == -1] = 0.0
-    centred = nbd - NBD_MEAN
-
-    return forecast_arma(centred, NBD_A, NBD_C, k) + NBD_MEAN
+# NBD forecasting model.
+NBD_A = np.array([1.0, -1.149465, 0.151007])
+NBD_C = np.array([1.0, -0.974432, 0.0])
 
 
 def solutionB(p):
+    waterflow = np.asarray(p["waterflow"], dtype=float).ravel()
+    temperature = np.asarray(p["temp"], dtype=float).ravel()
+    nbd = np.asarray(p["nbd"], dtype=float).ravel()
     k = int(p["k"])
 
-    temp_forecasts = forecast_temperature(p["temp"], k)
-    nbd_forecasts = forecast_nbd(p["nbd"], k)
+    if k < 1:
+        raise ValueError("k must be positive.")
 
-    # Temporary baseline until the waterflow BJ model is available.
-    waterflow_forecast = solutionA(p)
+    # Forecast temperature levels for horizons 1,...,k.
+    temperature_centred = temperature - TEMP_MEAN
+
+    temp_forecasts = np.array([
+        predict_variable(
+            temperature_centred,
+            h,
+            TEMP_A_STAR,
+            TEMP_C,
+            log_flag=False,
+        ) + TEMP_MEAN
+        for h in range(1, k + 1)
+    ])
+
+    # predict_bj applies the BJ model's own training means internally.
+    pred_waterflow = predict_bj(
+        waterflow=waterflow,
+        temperature=temperature,
+        temp_forecasts=temp_forecasts,
+        model=BJ_MODEL,
+    )
+
+    pred_nbd = predict_variable(
+        nbd,
+        k,
+        NBD_A,
+        NBD_C,
+        log_flag=False,
+    )
 
     return [
-        float(waterflow_forecast),
+        float(pred_waterflow),
         float(temp_forecasts[-1]),
-        float(nbd_forecasts[-1]),
+        float(pred_nbd),
     ]
-"""def solutionB(p):
-    return [p['waterflow'][-1], p['temp'][-1], p['nbd'][-1]]"""
 
-
-state = {'days': 0}  # variables kept between days (calls)
-
+state = {'days': 0}  # variables kept between days (calls
 
 def solutionC(p):
     for d in range(state['days'], len(p['waterflow'])):  # only the days that are new since the last call
