@@ -5,7 +5,7 @@ from scipy.signal import lfilter
 A = np.array([1.000000, -0.082599, 0.123554, 0.000000, 0.000000, 0.000000, 0.000000, -0.089558])
 C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
 MU = 0.0          # set to your modelling-window mean (transformed domain)
-USE_LOG = False   # set to match your model
+USE_LOG = True   # set to match your model
 N_HIST = 400
 
 def _fwd(y):  return np.log(y) if USE_LOG else y
