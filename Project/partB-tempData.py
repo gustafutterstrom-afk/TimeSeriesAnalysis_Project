@@ -11,6 +11,21 @@ import pandas as pd
 import matplotlib.dates as mdates
 
 
+PLOT = False  # True to show plots, False to hide them
+
+import matplotlib
+
+if not PLOT:
+    matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+
+if not PLOT:
+    def disabled_show(*args, **kwargs):
+        plt.close("all")
+
+    plt.show = disabled_show
+
 sys.path.append(
     os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
