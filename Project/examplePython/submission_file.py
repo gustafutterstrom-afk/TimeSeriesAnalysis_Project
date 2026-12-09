@@ -2,6 +2,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy import signal
+from scipy.signal import lfilter
+from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM
 
 
 # Load fitted coefficients once when the benchmark loads this file.
@@ -36,14 +38,17 @@ def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
     k = int(p["k"])
 
-    if k < 1:
+    C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
+    A = np.array([1.000000, -1.082599, 0.206152, -0.123554, 0.000000, 0.000000, 0.000000, -0.089558, 0.089558])
+
+    """if k < 1:
         raise ValueError("k must be positive.")
     if not np.all(np.isfinite(y)) or np.any(y <= 0):
-        raise ValueError("Log transformation requires finite, positive flow.")
+        raise ValueError("Log transformation requires finite, positive flow.")"""
 
     log_y = np.log(y)
 
-    # Identical to np.diff(log_y).
+    """# Identical to np.diff(log_y).
     v = my_filter([1, -1], [1], log_y)
 
     ar_order = len(A) - 1
@@ -51,11 +56,13 @@ def solutionA(p):
 
     # my_filter will remove ar_order samples from the innovations.
     if len(v) < max(1, ar_order + ma_order):
-        raise ValueError("Insufficient history after filtering.")
+        raise ValueError("Insufficient history after filtering.")"""
 
-    innovations = my_filter(A, C, v)
+    innovations = my_filter(A, C, log_y)
+    F, G = np.polydiv(C, A, k)
+    yhatk = signal.lfilter(G, C, log_y)
 
-    v_history = list(v)
+    """v_history = list(v)
     e_history = list(innovations)
     predicted_differences = []
 
@@ -76,11 +83,11 @@ def solutionA(p):
         v_history.append(v_next)
 
         # Expected future innovations are zero.
-        e_history.append(0.0)
+        e_history.append(0.0)"""
 
     # Undo differencing, then the log transformation.
-    log_forecast = log_y[-1] + np.sum(predicted_differences)
-    return float(np.exp(log_forecast))
+    #log_forecast = log_y[-1] + np.sum(predicted_differences)
+    return float(np.exp(yhatk))  # log_y[-1] + np.sum(predicted_differences)
 
 TEMP_A, TEMP_C, TEMP_MEAN = load_input_model("temperature_model.npz")
 NBD_A, NBD_C, NBD_MEAN = load_input_model("nbd_model.npz")
