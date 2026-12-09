@@ -1,11 +1,16 @@
 # Import necessary libraries
+from matplotlib import dates
+import matplotlib.dates as mdates
+
 import numpy as np
 import matplotlib.pyplot as plt
+import pandas
 from scipy import signal
 import sys
 import os
 import importlib
 import scipy.io
+import pandas as pd
 
 # Add path to tsa_lth library
 sys.path.append(os.path.abspath(os.path.join(os.getcwd(), '..', 'TimeSeriesAnalysis-main', 'TimeSeriesAnalysis-main')))
@@ -107,3 +112,48 @@ def cross_corr_plot(w_t, eps_t, max_lag, dataname1, dataname2):
     ax.set_title(f'Cross-correlation between {dataname1} and {dataname2}')
     plt.grid(True)
     plt.show()
+
+def predict(data,A,C,k, cut = True):
+    Fk,Gk = polydiv(C,A,k)
+    yhat_k= signal.lfilter(Gk,C,data)
+    if cut == True:
+        cut = max(len(Gk),len(C)) 
+    else: 
+        cut = 0
+    return yhat_k[cut:],data[cut:], Fk
+
+def load_data():
+    data = '/Users/gustafutterstrom/Desktop/Utbildning/Progg/ClonedRepos/TimeSeriesAnalysis_Project/Project/projectData26.mat'
+    data = os.path.join(os.path.dirname(os.path.abspath(__file__)), "projectData26.mat")
+
+    mat_data = scipy.io.loadmat(data)
+    nbdData = mat_data['nbdData'].flatten()
+    tempData = mat_data['tempData'].flatten()
+    waterflowData = mat_data['waterflowData'].flatten()
+
+    # Daily dates: day 1 = 1 Jan 1988 (same convention as tsa26_benchmark.py)
+    dates = pd.date_range(start='1988-01-01', periods=len(waterflowData), freq='D')
+
+    return dates, waterflowData, tempData, nbdData
+
+def plot_data(data, title="", xlable="", ylable="", t=None):
+    """Plot data against dates. Pass t (a slice of `dates`) when plotting a subset."""
+    if t is None:
+        t = dates[:len(data)]
+    plt.figure(figsize=(12, 4))
+    plt.plot(t, data)
+    ax = plt.gca()
+    ax.xaxis.set_major_locator(mdates.YearLocator())
+    ax.xaxis.set_major_formatter(mdates.DateFormatter('%Y'))
+    ax.xaxis.set_minor_locator(mdates.MonthLocator())
+    plt.title(title)
+    plt.xlabel(xlable)
+    plt.ylabel(ylable)
+    plt.grid(True)
+    plt.tight_layout()
+    plt.show()
+    plt.close()
+
+def datasplit(data,start, end, mean_value):
+    """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
+    return data[start:end] - mean_value
