@@ -73,7 +73,10 @@ dates, waterflowData, tempData, nbdData = load_data()  # Load the data into glob
 
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
-# =====Cross-correlation======
+
+
+
+################## Cross-correlation####################
 #cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
 #cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
 
@@ -92,24 +95,25 @@ waterflow_model = waterflow_model[len(np.array([1]+364*[0]+[-1]))-1:]"""
 
 #print(f"Length of waterflow_model: {len(waterflow_model)}, Length of temp_model: {len(temp_model)}")
 
+
+############# Data filtration ##############
 eps_t = my_filter(TEMP_A, TEMP_C, waterflow_model)
 w_t1 = my_filter(TEMP_A, TEMP_C, temp_model)
 
-lags, ccf_vals = compute_ccf(w_t1, eps_t, maxlag=300)
-fig, ax = plt.subplots()
-ax.stem(lags, ccf_vals, basefmt=' ')
-condInt = 2 / np.sqrt(len(w_t1))
-ax.axhline(condInt, color='r', linestyle='--', label='95% confidence')
-ax.axhline(-condInt, color='r', linestyle='--')
-ax.set_xlabel('Lag')
-ax.set_ylabel('CCF')
-ax.set_title('Cross-correlation between x and y')
-plt.grid(True)
+test_mean1, test_mean = np.mean(eps_t), np.mean(w_t1)
+print("means", test_mean1, test_mean)
+#eps_t= eps_t-test_mean1
+#w_t1= w_t1- test_mean
+
+
+
+############ Model order approximation BJ poly ###############
+cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2="eps") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 
 #B_init = np.array([1]+[0]*72) # D=0, S=72 , r=2, 73 degrees for the B polynomial, 1 for the first coefficient and 0 for the rest
 #B_init = np.array(18*[0]+[1]+[0]*190)
 #B_init = np.array(30*[0]+[1]+[0]*70)
-B_init = np.array([1]+[0]*100)
+B_init = np.array([1]+[0]*62)
 A2_init = np.array([1,0,0]) #r=2
 C1_init = np.array([1,0,0,1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1,1,0,1])
@@ -120,7 +124,7 @@ model_ba2 = PEM(waterflow_model, temp_model, B=B_init, F=A2_init, C=C1_init, D=A
 #B_free  = np.array([False]+[True]*72) # D=0, S=72 , r=2, 73 degrees for the B polynomial, 1 for the first coefficient and 0 for the rest
 #B_free  = np.array([True]+360*[False]+7*[True]) # D=0, S=72 , r=2, 73 degrees for the B polynomial, 1 for the first coefficient and 0 for the rest
 #B_free  = np.concatenate([np.zeros(30, dtype=bool), np.ones(71, dtype=bool)])
-B_free  = np.zeros(101, dtype=bool)
+B_free  = np.zeros(63, dtype=bool)
 B_free[0] = True
 B_free[5] = True
 #B_free[26] = True
@@ -128,8 +132,6 @@ B_free[39] = True
 B_free[62] = True
 #B_free[100] = True
 #B_free[99] = True
-
-
 
 A21_free = np.array([False,True,True])          
 C1_free = np.array([False,False, False, True])                
@@ -164,17 +166,9 @@ plotACFnPACF(etilde,noLags=30)
 #print(len(etilde), len(w_t1))
 ##############################
 
+#################### CHECK ccf between x and etilde, should be zero if all output dependency from the data is described in the model ###############
+cross_corr_plot(w_t=temp_model[len(Mba2.B)-1:], eps_t=etilde, max_lag=300, dataname1="x", dataname2="etilde")
 
-lags_tilde, ccf_vals_tilde = compute_ccf(temp_model[len(Mba2.B)-1:], etilde, maxlag=300) # code11 implementerar detta på liknande sätt
-fig, ax = plt.subplots()
-ax.stem(lags_tilde, ccf_vals_tilde, basefmt=' ')
-condInt = 2 / np.sqrt(len(etilde))
-ax.axhline(condInt, color='r', linestyle='--', label='95% confidence')
-ax.axhline(-condInt, color='r', linestyle='--')
-ax.set_xlabel('Lag')
-ax.set_ylabel('CCF')
-ax.set_title('Cross-correlation between x and etilde')
-plt.grid(True)
 whiteness_test(etilde, alpha=0.05)
 print(np.var(etilde))
 
@@ -188,7 +182,7 @@ xfilt = signal.lfilter(Mba2.B, Mba2.F, temp_model) #+ signal.lfilter(Mba2.C, Mba
 y_cut = waterflow_model[len(Mba2.F):]
 xfilt_cut = xfilt[len(Mba2.F):]
 
-
+############# Lägga till mean? isåfall vilket? y_mean eller input_mean?
 fig, ax = plt.subplots(figsize=(14, 5))
 ax.plot(y_cut, label='Output y', alpha=0.7 )
 ax.plot(xfilt_cut, label='Filtered input (B/A2)x', alpha=0.7)
