@@ -93,6 +93,7 @@ dates, waterflowData, tempData, nbdData = load_data()  # Load the data into glob
 
 temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
+nbd_mean = np.mean(nbdData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData,start= model_start, end = model_end, mean_value=waterflow_mean)
 val_wf1 = datasplit(waterflowData,start= model_start, end = val1_end, mean_value=waterflow_mean)
@@ -102,11 +103,15 @@ temp_model = datasplit(tempData,start= model_start, end = model_end, mean_value=
 val_temp1 = datasplit(tempData,start= model_start, end = val1_end, mean_value=temp_mean)
 val_temp2 = datasplit(tempData,start= model_start, end = val2_end, mean_value=temp_mean)
 
+nbd_model = datasplit(nbdData,start= model_start, end = model_end, mean_value=nbd_mean)
+val_nbd1 = datasplit(nbdData,start= model_start, end = val1_end, mean_value=nbd_mean)
+val_nbd2 = datasplit(nbdData,start= model_start, end = val2_end, mean_value=nbd_mean)
+
 B = [B11, [1]+4*[0]] #s=4
 B_free1 = (np.asarray(B11) != 0).tolist()
 A2 = [A21, [1,0,0]] # r=2
 A_free1=(np.asarray(A21) != 0).tolist()
-A1_0 = [1]
+A1_0 = [1,1]
 C1_0 = [1]
 w_t2 = my_filter(NBD_A, NBD_C, nbdData)
 eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
@@ -120,11 +125,79 @@ model.set_free_params(
     B_free=[B_free1,[False, True, True, True, True]],
     F_free=[[False],A_free1],
     C_free=[False],
-    D_free=[False]
+    D_free=[False, True]
 )
 
 foundModel = model.fit(method='LS', verbose=0)
 foundModel.summary()
+
+etilde = foundModel.resid #samma som etilde i labben, kollade igår
+#e = my_filter(model_ba2.C,model_ba2.D, etilde)
+acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
+print ("acf")
+check_if_normal(acf_e[1:], which_test='J')
+print("pacf")
+check_if_normal(pacf_e[1:], which_test='J')
+#print(len(etilde), len(w_t1)) 
+whiteness_test(etilde, alpha=0.05)
+
+k = 1
+# Form the BJ prediction polynomials.
+KA = np.convolve(np.convolve(foundModel.D, foundModel.F[0]), foundModel.F[1])
+KB = np.convolve(np.convolve(foundModel.D, foundModel.B[0]), foundModel.F[1])
+KC = np.convolve(np.convolve(foundModel.F[0], foundModel.F[1]), foundModel.C)
+KD = np.convolve(np.convolve(foundModel.D, foundModel.B[1]), foundModel.F[0])
+
+Fy, Gy = polydiv(KC, KA, k)
+Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
+Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
+
+# Predict the input signals.
+Fx1, Gx1 = polydiv(TEMP_C, TEMP_A, k)
+xhatk1 = signal.lfilter(Gx1, TEMP_C, val_temp1)
+
+Fx2, Gx2 = polydiv(NBD_C, NBD_A, k)
+xhatk2 = signal.lfilter(Gx2, NBD_C, val_nbd1)
+
+
+    # Form the predicted output signal using the predicted input signals.
+yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, val_temp1) +
+        signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, val_nbd1) +
+        signal.lfilter(Gy, KC, val_wf1))
+
+# Plot the resulting predictions
+fig, axes = plt.subplots(2, 1, figsize=(10, 6))
+
+axes[0].plot(val_temp1, label='x_1(t)')
+axes[0].plot(xhatk1+temp_mean, label='Predicted data')
+axes[0].axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
+axes[0].set_xlim([100, val1_end+10])
+axes[0].set_title(f'{k}-step predictions of x_1(t)')
+axes[0].legend(loc='upper left')
+
+axes[1].plot(nbd_model, label='x_2(t)')
+axes[1].plot(xhatk2+nbd_mean, label='Predicted data')
+axes[1].axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
+axes[0].set_xlim([100, val1_end+10])
+axes[1].set_title(f'{k}-step predictions of x_2(t)')
+axes[1].legend(loc='upper left')
+
+plt.tight_layout()
+plt.show()
+
+plt.figure(figsize=(10, 4))
+plt.plot(val_wf1+waterflow_mean, label='y(t)')
+plt.plot(yhatk+waterflow_mean, label='Predicted data')
+plt.axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
+#plt.axvline(x=pstart, color='red', linestyle=':', label='Prediction starts')
+#plt.xlim([800, N-100])
+plt.title(f'{k}-step predictions of y(t)')
+plt.legend(loc='upper left')
+plt.show()
+
+
+
+
 
 
 
@@ -221,6 +294,8 @@ plt.legend()
 plt.title(f'Predicted output signal, y_{{t+{k}|t}}')
 plt.grid(True)
 plt.show()
+
+
 
 
 
