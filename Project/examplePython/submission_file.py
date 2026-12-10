@@ -28,25 +28,25 @@ def equal_length(*args):
     
     return tuple(out_args)
 
-def polydiv(C, A, k):
+def polydiv(C, A, h):
     """
-    Computes the polynomial division C(z) = A(z)*F(z) + z^{-k}*G(z).
+    Computes the polynomial division C(z) = A(z)*F(z) + z^{-h}*G(z).
 
     Parameters:
     - C (array): Dividend polynomial C(z).
     - A (array): Divisor polynomial A(z).
-    - k (int): Degree of the monomial z^{-k} that multiplies G(z).
+    - h (int): Degree of the monomial z^{-h} that multiplies G(z).
 
     Returns:
     - F (array): Quotient polynomial F(z) in the division.
     - G (array): Remainder polynomial G(z) after performing the division.
     """
     C,A = equal_length(C,A)
-    v = np.concatenate(([1],np.zeros(k-1)))
+    v = np.concatenate(([1],np.zeros(h-1)))
     F,G = signal.deconvolve(np.convolve(v,C),A)
     return F,G
 
-def predict_variable(data, k, A, C, log_flag=True):
+def predict_variable(data, h, A, C, log_flag=True):
 
 
     # Transform data if log_flag is True
@@ -55,9 +55,9 @@ def predict_variable(data, k, A, C, log_flag=True):
     else:
         y_model = data
 
-    Fk, Gk = polydiv(C, A, k)
+    Fk, Gk = polydiv(C, A, h)
 
-    y_extended = np.concatenate((y_model, np.zeros(k)))
+    y_extended = np.concatenate((y_model, np.zeros(h)))
     yhat_k = signal.lfilter(Gk, C, y_extended)
 
     # Transform prediction back if necessary
@@ -76,76 +76,64 @@ def my_filter(A, C, y):
 
 def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
-    k = int(p["k"])
+    h = int(p["h"])
 
     C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
     A = np.array([1.000000, -1.082599, 0.206152, -0.123554, 0.000000, 0.000000, 0.000000, -0.089558, 0.089558])
 
 
-    pred=predict_variable(y, k, A, C, log_flag=True)
+    pred=predict_variable(y, h, A, C, log_flag=True)
     return pred
 
-def predict_bj(waterflow, temperature, temp_forecasts, model):
+def predict_bj(waterflow, temperature,nbd, inputModel1, inputModel2, BJmodel, k):
     """
-    Predict waterflow k steps ahead, given temperature forecasts
-    for steps 1,...,k.
+    Return the h-step waterflow forecast.
 
-    Model:
-        y - y_mean = (B/F)(temperature - x_mean) + (C/D)e
-
-    Uses the existing polydiv implementation in your submission.
+    temp_forecasts contains temperature predictions for steps 1,...,h.
+    Uses your existing polydiv function, whose remainder retains
+    the leading h-step delay.
     """
-    y = np.asarray(waterflow, dtype=float).ravel()
-    x = np.asarray(temperature, dtype=float).ravel()
-    xhat = np.asarray(temp_forecasts, dtype=float).ravel()
 
-    if len(y) != len(x):
-        raise ValueError("Input and output histories must be aligned.")
-    if len(xhat) == 0:
-        raise ValueError("Provide temperature forecasts for steps 1,...,k.")
+    if k < 1:
+        raise ValueError("Provide temperature forecasts for steps 1,...,h.")
 
-    k = len(xhat)
-    n = len(y)
+    if len(waterflow) != len(temperature):
+        raise ValueError("Waterflow and temperature must cover the same dates.")
 
-    B = np.asarray(model["B"], dtype=float)
-    F = np.asarray(model["F"], dtype=float)
-    C = np.asarray(model["C"], dtype=float)
-    D = np.asarray(model["D"], dtype=float)
+    # Read the fitted BJ polynomials.
+    output_B1 = np.asarray(BJmodel["B1"], dtype=float)
+    output_B2 = np.asarray(BJmodel["B2"], dtype=float)
+    output_F1 = np.asarray(BJmodel["F1"], dtype=float)
+    output_F2 = np.asarray(BJmodel["F2"], dtype=float)
+    output_C = np.asarray(BJmodel["C"], dtype=float)
+    output_D = np.asarray(BJmodel["D"], dtype=float)
 
-    # Centre using the means from BJ model fitting.
-    y_centred = y - model["y_mean"]
-    x_extended = np.concatenate([x, xhat]) - model["x_mean"]
+    x_multi = np.column_stack([temperature, nbd])
 
-    # Input contribution: historical values followed by forecasts.
-    input_contribution = signal.lfilter(B, F, x_extended)
+    # Form the BJ prediction polynomials.
+    KA = np.convolve(np.convolve(output_D, output_F1), output_F2)
+    KB = np.convolve(np.convolve(output_D, output_B1), output_F2)
+    KC = np.convolve(np.convolve(output_F1, output_F2), output_C)
+    KD = np.convolve(np.convolve(output_D, output_B2), output_F1)
 
-    # Remaining historical disturbance v = (C/D)e.
-    v = y_centred - input_contribution[:n]
+    Fy, Gy = polydiv(output_C, output_D, k)
+    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
+    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
 
-    # Predict v using exactly your polynomial-division method.
-    _, Gk = polydiv(C, D, k)
+    # Predict the input signals.
+    Fx1, Gx1 = polydiv(inputModel1.C, inputModel1.A, k)
+    xhatk1 = signal.lfilter(Gx1, inputModel1.C, temperature)
 
-    # Your polydiv returns Gk with the k-step delay retained.
-    # Extend the history to evaluate the forecast at time n+k.
-    v_extended = np.concatenate([v, np.zeros(k)])
-    vhat = signal.lfilter(Gk, C, v_extended)[-1]
+    Fx2, Gx2 = polydiv(inputModel2.C, inputModel2.A, k)
+    xhatk2 = signal.lfilter(Gx2, inputModel2.C, nbd)
 
-    # Combine the predicted input response and disturbance.
-    return float(
-        model["y_mean"]
-        + input_contribution[-1]
-        + vhat
-    )
+        # Form the predicted output signal using the predicted input signals.
+    yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, temperature) +
+            signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, nbd) +
+            signal.lfilter(Gy, KC, waterflow))
 
-# Fitted BJ numerator: nonzero coefficients at lags 0, 5, 26, 39, 62.
-BJ_B = np.zeros(63, dtype=float)
-BJ_B[[0, 5, 26, 39, 62]] = [
-    -0.022822671342473753,
-    -0.07107331203398358,
-     0.019119631306325473,
-     0.011465757725028435,
-    -0.04935394303802994,
-]
+    return float(yhatk[-1])
+
 
 BJ_MODEL = {
     'B': [-0.04159154809856067, 0.0, 0.0, 0.0, 0.0, -0.08550647937761821, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.01838201580770757],
@@ -178,12 +166,12 @@ def solutionB(p):
     waterflow = np.asarray(p["waterflow"], dtype=float).ravel()
     temperature = np.asarray(p["temp"], dtype=float).ravel()
     nbd = np.asarray(p["nbd"], dtype=float).ravel()
-    k = int(p["k"])
+    h = int(p["h"])
 
-    if k < 1:
-        raise ValueError("k must be positive.")
+    if h < 1:
+        raise ValueError("h must be positive.")
 
-    # Forecast temperature levels for horizons 1,...,k.
+    # Forecast temperature levels for horizons 1,...,h.
     temperature_centred = temperature - TEMP_MEAN
 
     temp_forecasts = np.array([
@@ -194,7 +182,7 @@ def solutionB(p):
             TEMP_C,
             log_flag=False,
         ) + TEMP_MEAN
-        for h in range(1, k + 1)
+        for h in range(1, h + 1)
     ])
 
     # predict_bj applies the BJ model's own training means internally.
@@ -207,7 +195,7 @@ def solutionB(p):
 
     pred_nbd = predict_variable(
         nbd,
-        k,
+        h,
         NBD_A,
         NBD_C,
         log_flag=False,
