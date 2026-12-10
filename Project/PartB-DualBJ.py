@@ -132,13 +132,11 @@ foundModel = model.fit(method='LS', verbose=0)
 foundModel.summary()
 
 etilde = foundModel.resid #samma som etilde i labben, kollade igår
-#e = my_filter(model_ba2.C,model_ba2.D, etilde)
 acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
 print ("acf")
 check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
 check_if_normal(pacf_e[1:], which_test='J')
-#print(len(etilde), len(w_t1)) 
 whiteness_test(etilde, alpha=0.05)
 
 k = 1
