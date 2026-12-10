@@ -198,119 +198,25 @@ plt.show()
 
 
 
-
-
-
-
-
-
-
-
-A21_free = np.array([False,True,True])          
-C1_free = np.array([False, True, True])                
-A1_free = np.array([False, True, True, True, True]) # AR(1) based on pacf
-
-model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A21_free, C1_free=C1_free, A1_free=A1_free )
-#model_ba2.set_free_params(B_free=B_free, F_free=A21_free, C_free=C1_free, D_free=A1_free)
-#model_ba2 = model_ba2.fit()
-
-etilde = model_ba2.resid #samma som etilde i labben, kollade igår
-#e = my_filter(model_ba2.C,model_ba2.D, etilde)
-acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
-print ("acf")
-check_if_normal(acf_e[1:], which_test='J')
-print("pacf")
-check_if_normal(pacf_e[1:], which_test='J')
-#print(len(etilde), len(w_t1)) 
-whiteness_test(etilde, alpha=0.05)
-
-
-#roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
-cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=300, dataname1="x", dataname2="etilde")
-
-
-
-
-###########################
-# Print a configuration that can be pasted into the submission file.
-print("\n# Paste into your submission file:")
-print("BJ_MODEL = {")
-
-for name in ("B", "F", "C", "D"):
-    coefficients = np.asarray(
-        getattr(model_ba2, name), dtype=float
-    ).ravel().tolist()
-
-    print(f"    {name!r}: {coefficients!r},")
-
-print(f"    'x_mean': {float(temp_mean)!r},")
-print(f"    'y_mean': {float(waterflow_mean)!r},")
-print("}")
-
-model_ba2.summary()
-
-#e = my_filter(model_ba2.C,model_ba2.D, etilde)
-#acf_e, pacf_e=plotACFnPACF(e,noLags=30, return_val=True)
-#print(len(etilde), len(w_t1))   
-##############################
-
-k =15                                    # How far ahead do we wish to predict.
-
-# This is the predicted yt vector; it is known up to the start of the prediction.
-#pred_yk = val_wf1[:val1_start-1].copy()
-# This is the predicted xt vector; it is known up to the start of the prediction.
-
-
-pred_xk, _,_ = predict(val_temp1,TEMP_A,TEMP_C,k, cut = False)
-
-# Extend the arrays to hold future predictions
-"""pred_yk = np.concatenate([pred_yk, np.zeros(kMax)])
-pred_xk = np.concatenate([pred_xk, np.zeros(kMax)])"""
-
-# This is the variance of the predictions; zero up to the start of the prediction.
-"""var_yk = np.zeros(val1_start + kMax)
-var_xk = np.zeros(val1_start + kMax)"""
-
-# Form the BJ prediction polynomials
-KA = np.convolve(model_ba2.D, model_ba2.F)
-KB = np.convolve(model_ba2.D, model_ba2.B)
-KC = np.convolve(model_ba2.F, model_ba2.C)
-
-Fy, Gy = polydiv(KC, KA, k)
-Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
-print(Gy, KC)
-pzmap(Gy,KC)
-
-
-"""lC3 = len(TEMP_C)
-lKC = len(KC)"""
-yhatk = signal.lfilter(Fhh, [1], pred_xk) + signal.lfilter(Ghh, KC, val_temp1) + signal.lfilter(Gy, KC, val_wf1)
-
-plt.figure(figsize=(12, 6))
-plt.plot(val_wf1+waterflow_mean, label='Output signal')
-plt.plot(yhatk+waterflow_mean, label='Predicted output')
-plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=2, label='Prediction starts')
-plt.legend()
-plt.title(f'Predicted output signal, y_{{t+{k}|t}}')
-plt.grid(True)
-plt.show()
-
-
-
-
-
-
-def evalute (valset_wf,valset_temp, valset_start, valset_end):
+def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
-        pred_xk, _,_ = predict(valset_temp,TEMP_A,TEMP_C,k, cut = False)
-        KA = np.convolve(model_ba2.D, model_ba2.F)
-        KB = np.convolve(model_ba2.D, model_ba2.B)
-        KC = np.convolve(model_ba2.F, model_ba2.C)
 
         Fy, Gy = polydiv(KC, KA, k)
-        Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
-        yhatk = signal.lfilter(Fhh, [1], pred_xk) + signal.lfilter(Ghh, KC, valset_temp) + signal.lfilter(Gy, KC, valset_wf)
+        Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
+        Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
+        # Predict the input signals.
+        Fx1, Gx1 = polydiv(TEMP_C, TEMP_A, k)
+        xhatk1 = signal.lfilter(Gx1, TEMP_C, valset_temp)
+
+        Fx2, Gx2 = polydiv(NBD_C, NBD_A, k)
+        xhatk2 = signal.lfilter(Gx2, NBD_C, valset_nbd)
+
+
+            # Form the predicted output signal using the predicted input signals.
+        yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, valset_temp) +
+        signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, valset_nbd) +
+        signal.lfilter(Gy, KC, valset_wf))
 
         res = (valset_wf-yhatk)
 
@@ -427,7 +333,7 @@ def evalute (valset_wf,valset_temp, valset_start, valset_end):
         print(f'  The seasonal naive explains {100*(1 - m_season/var_y):6.1f}%')
 
 #evalute(val_wf1, val_temp1, val1_start, val1_end)
-evalute(val_wf2,val_temp2, val2_start, val2_end)
+evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
 
 
 """

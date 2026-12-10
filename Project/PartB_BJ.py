@@ -239,9 +239,6 @@ def evalute (valset_wf,valset_temp, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
         pred_xk, _,_ = predict(valset_temp,TEMP_A,TEMP_C,k, cut = False)
-        KA = np.convolve(model_ba2.D, model_ba2.F)
-        KB = np.convolve(model_ba2.D, model_ba2.B)
-        KC = np.convolve(model_ba2.F, model_ba2.C)
 
         Fy, Gy = polydiv(KC, KA, k)
         Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
