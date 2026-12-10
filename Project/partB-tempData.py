@@ -249,6 +249,8 @@ def evalute (valset, valset_start, valset_end):
         print(f'Prediction k={k}')
         y_hat, y,FK=predict(valset,A_star,model.C,k, cut = True)
         res = (y-y_hat)
+        print(y_hat[:-15],len(y_hat))
+        print(y[:-15],len(y))
 
         # CHANGED: split is computed first, and res_val / y_val are cut with it
         cut = len(valset) - len(y)                  # samples removed by predict()
@@ -376,7 +378,7 @@ evalute(val_wf1, val1_start, val1_end)
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "temperature_model.npz"),
-    A=model.A,
+    A=A_star,
     C=model.C,
     mean=float(mean),
 )
@@ -385,7 +387,7 @@ def print_np(name, p):
     vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
     print(f"{name} = np.array([{vals}])")
 
-print_np("A", model.A)
+print_np("A", A_star)
 print_np("C", model.C)
 print("MEAN", mean)
 
