@@ -162,15 +162,19 @@ print("}")
 
 etilde = Mba2.resid #samma som etilde i labben, kollade igår
 Mba2.summary()
-plotACFnPACF(etilde,noLags=30)
-#print(len(etilde), len(w_t1))
+acf_etilde, pacf_etilde=plotACFnPACF(etilde,noLags=30, return_val=True)
+#print(len(etilde), len(w_t1))   
 ##############################
 
 #################### CHECK ccf between x and etilde, should be zero if all output dependency from the data is described in the model ###############
 cross_corr_plot(w_t=temp_model[len(Mba2.B)-1:], eps_t=etilde, max_lag=300, dataname1="x", dataname2="etilde")
 
 whiteness_test(etilde, alpha=0.05)
-print(np.var(etilde))
+print ("acf")
+check_if_normal(acf_etilde[1:], which_test='J')
+print("pacf")
+check_if_normal(pacf_etilde[1:], which_test='J')
+
 
 #plt.show()
 
