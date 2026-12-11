@@ -322,3 +322,35 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
 
 #evalute(val_wf1, val_temp1, val1_start, val1_end)
 evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
+
+def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
+    """
+    fitted_model must be the fitted TWO-input BJ model.
+
+    Input order:
+        0 = temperature
+        1 = NBD
+    """
+    model = {
+        "B1": np.asarray(fitted_model.B[0]).ravel().tolist(),
+        "B2": np.asarray(fitted_model.B[1]).ravel().tolist(),
+        "F1": np.asarray(fitted_model.F[0]).ravel().tolist(),
+        "F2": np.asarray(fitted_model.F[1]).ravel().tolist(),
+        "C": np.asarray(fitted_model.C).ravel().tolist(),
+        "D": np.asarray(fitted_model.D).ravel().tolist(),
+        "y_mean": float(y_mean),
+        "x1_mean": float(x1_mean),
+        "x2_mean": float(x2_mean),
+    }
+
+    print("BJ_MODEL = {")
+    for name, value in model.items():
+        print(f"    {name!r}: {value!r},")
+    print("}")
+
+print_bj_dictionary(
+    foundModel,
+    waterflow_mean,
+    temp_mean,
+    nbd_mean,
+)
