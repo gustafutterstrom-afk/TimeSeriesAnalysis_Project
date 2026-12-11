@@ -424,6 +424,10 @@ np.savez(
     mean=float(mean),  # Currently zero in your script
 )
 
+<<<<<<< HEAD
+=======
+
+>>>>>>> origin
 def print_np(name, p):
     vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
     print(f"{name} = np.array([{vals}])")
@@ -431,8 +435,11 @@ def print_np(name, p):
 print_np("A", model.A)
 print_np("C", model.C)
 print("MEAN", mean)
+<<<<<<< HEAD
 
 
+=======
+>>>>>>> origin
 """
 
 A_free = np.array([1, 1, 1] + 362*[0] + [1,1])   # a1, a2, a365 free
