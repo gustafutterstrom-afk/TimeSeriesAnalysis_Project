@@ -144,7 +144,7 @@ def predict_bj(waterflow, temperature, nbd, inputModel1_A, inputModel1_C, inputM
     yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, temperature) +
             signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, nbd) +
             signal.lfilter(Gy, KC, waterflow))
-    print(yhatk[-15:], len(yhatk), waterflow[-15:], len(waterflow))
+    #print(yhatk[-15:], len(yhatk), waterflow[-15:], len(waterflow))
 
     return float(yhatk[-1])
 
@@ -161,14 +161,14 @@ BJ_MODEL = {
     'x2_mean': 1.398348623853211,
 }
 # Temperature forecasting model.
-TEMP_A = np.array([1.0, -0.7286393746528835])
+TEMP_A = np.array([1.0, -0.7286393746528835]) #RÄtt
 TEMP_C = np.array([
     1.0,
     *np.zeros(364),
     -0.5948083071603908,
     0.02795414378177914,
-])
-TEMP_MEAN = 7.5349459305634605
+]) #RÄtt
+TEMP_MEAN = 7.5349459305634605 #RÄtt
 
 D365 = np.array([1.0, *np.zeros(364), -1.0]) #Look for diff length if yearly convolve
 TEMP_A_STAR = np.convolve(TEMP_A, D365)
@@ -203,7 +203,7 @@ def solutionB(p):
 
     # predict_bj applies the BJ model's own training means internally.
     # predict_bj applies the BJ model's own training means internally.
-    pred_waterflow = predict_bj(waterflow, temperature, nbd, inputModel1_A=TEMP_A, inputModel1_C=TEMP_C, inputModel2_A=NBD_A, inputModel2_C=NBD_C, BJmodel=BJ_MODEL, k=k)
+    pred_waterflow = predict_bj(waterflow, temperature, nbd, inputModel1_A=TEMP_A_STAR, inputModel1_C=TEMP_C, inputModel2_A=NBD_A, inputModel2_C=NBD_C, BJmodel=BJ_MODEL, k=k)
 
 
     pred_nbd = predict_variable(
