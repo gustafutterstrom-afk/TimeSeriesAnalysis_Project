@@ -1,0 +1,164 @@
+# Import necessary libraries
+
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy import signal
+import sys
+import os
+import importlib
+import scipy.io
+import sys
+import pandas as pd
+import matplotlib.dates as mdates
+from pathlib import Path
+
+PLOT = True  # True to show plots, False to hide them
+
+import matplotlib
+
+if not PLOT:
+    matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+
+if not PLOT:
+    def disabled_show(*args, **kwargs):
+        plt.close("all")
+
+    plt.show = disabled_show
+
+sys.path.append(
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "..",
+        "TimeSeriesAnalysis-main",
+        "TimeSeriesAnalysis-main",
+    )
+)
+
+# Import and reload to get the latest changes
+import tsa_lth.analysis
+import tsa_lth.modelling
+import tsa_lth.tests
+importlib.reload(tsa_lth.analysis)
+importlib.reload(tsa_lth.modelling)
+importlib.reload(tsa_lth.tests)
+
+from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
+from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM, estimateBJ
+from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
+from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
+
+##===== Data-split=============
+model_start = 365 # 365
+model_end = 1820-365
+val1_start = 1820-365
+val1_end = 1880
+val2_start = 1940
+val2_end = 2000
+
+TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
+
+with np.load(TEMP_MODEL_PATH) as fitted:
+    TEMP_A = np.asarray(fitted["A"], dtype=float).ravel()
+    TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
+
+NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
+
+with np.load(NBD_MODEL_PATH) as fitted:
+    NBD_A = np.asarray(fitted["A"], dtype=float).ravel()
+    NBD_C = np.asarray(fitted["C"], dtype=float).ravel()
+
+poly_path_temp_model = Path(__file__).resolve().with_name("tempBJ_model.npz")
+
+with np.load(poly_path_temp_model) as fitted:
+    B11 = np.asarray(fitted["B11"], dtype=float).ravel()
+    A21 = np.asarray(fitted["A21"], dtype=float).ravel()
+    C11 = np.asarray(fitted["C11"], dtype=float).ravel()
+    A11 = np.asarray(fitted["A11"], dtype=float).ravel()
+    etilde1 = np.asarray(fitted["errortilde"], dtype=float).ravel()
+
+
+#Load data from projectData26.mat
+dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
+nbdData = nbdData.copy()
+nbdData[nbdData == -1] = 0
+
+# ================ NO CHANGES ABOVE THIS LINE ========================
+
+################## Cross-correlation####################
+#cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
+#cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
+
+temp_mean = np.mean(tempData[model_start:model_end])
+waterflow_mean = np.mean(waterflowData[model_start:model_end])
+nbd_mean = 0 #np.mean(nbdData[model_start:model_end])
+
+waterflow_model = datasplit(waterflowData,start= model_start, end = model_end, mean_value=waterflow_mean)
+val_wf1 = datasplit(waterflowData,start= model_start, end = val1_end, mean_value=waterflow_mean)
+val_wf2 = datasplit(waterflowData,start = model_start, end = val2_end, mean_value=waterflow_mean)
+
+nbd_model = datasplit(nbdData,start= model_start, end = model_end, mean_value=nbd_mean)
+val_nbd1 = datasplit(nbdData,start= model_start, end = val1_end, mean_value=nbd_mean)
+val_nbd2 = datasplit(nbdData,start= model_start, end = val2_end, mean_value=nbd_mean)
+
+w_t2 = my_filter(NBD_A, NBD_C, nbdData)
+eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
+
+cross_corr_plot(w_t=w_t2, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+
+B_init = np.array([1]+4*[0]) #s = 4
+A2_init = np.array([1,0,0]) #r=2
+
+C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
+A1_init = np.array([1])
+
+B_free  = np.array([True, True, True, True, True])
+A2_free = np.array([False,True,True])          
+C1_free = np.array([False])                
+A1_free = np.array([False]) # AR(1) based on pacf
+
+model_ba2= estimateBJ(waterflow_model, nbd_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A2_free, C1_free=C1_free, A1_free=A1_free)
+etilde2 = model_ba2.resid #samma som etilde i labben, kollade igår
+
+
+#roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
+cross_corr_plot(w_t=nbd_model[len(model_ba2.B)-1:], eps_t=etilde2, max_lag=400, dataname1="x", dataname2="etilde")
+
+np.savez(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                 "tempBJ_model_input2.npz"),
+    errortilde=etilde2,
+    B11=model_ba2.B,
+    A21=model_ba2.F,
+    C11=model_ba2.C,
+    A11=model_ba2.D
+    
+)
+
+### Freeze these model coeffs and use this as the input for the next model when making a second PEM with x2 and etilde1
+
+
+###########################
+# Print a configuration that can be pasted into the submission file.
+print("\n# Paste into your submission file:")
+print("BJ_MODEL = {")
+
+for name in ("B", "F", "C", "D"):
+    coefficients = np.asarray(
+        getattr(model_ba2, name), dtype=float
+    ).ravel().tolist()
+
+    print(f"    {name!r}: {coefficients!r},")
+
+print(f"    'x_mean': {float(temp_mean)!r},")
+print(f"    'y_mean': {float(waterflow_mean)!r},")
+print("}")
+
+model_ba2.summary()
+
+#e = my_filter(model_ba2.C,model_ba2.D, etilde)
+#acf_e, pacf_e=plotACFnPACF(e,noLags=30, return_val=True)
+#print(len(etilde), len(w_t1))   
+##############################
+

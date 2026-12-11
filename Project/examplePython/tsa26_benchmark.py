@@ -11,7 +11,7 @@ from scipy.io import loadmat
 
 SUBMISSION = 'submission_file.py'  # your file, in the same folder as this one and projectData26.mat
 PERIODS = ['1992-02-13', '1992-07-01', '1993-03-04']  # first day of each test period
-PERIOD_DAYS = 14  # days in each test period
+PERIOD_DAYS = 60  # days in each test period
 K = [15, 30]
 PREDICTS = {'solutionA': ['waterflow'],
             'solutionB': ['waterflow', 'temp', 'nbd'],

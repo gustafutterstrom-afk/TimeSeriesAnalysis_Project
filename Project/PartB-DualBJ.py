@@ -92,7 +92,7 @@ nbdData[nbdData == -1] = 0
 
 temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
-nbd_mean = np.mean(nbdData[model_start:model_end])
+nbd_mean = 0 #np.mean(nbdData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData,start= model_start, end = model_end, mean_value=waterflow_mean)
 val_wf1 = datasplit(waterflowData,start= model_start, end = val1_end, mean_value=waterflow_mean)
@@ -115,7 +115,10 @@ C1_0 = [1]
 w_t2 = my_filter(NBD_A, NBD_C, nbdData)
 eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
 
-#cross_corr_plot(w_t=w_t2, eps_t=eps_t2, max_lag=300, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+cross_corr_plot(w_t=w_t2, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+
+
+
 
 x_multi = np.column_stack([tempData[:val1_start], nbdData[:val1_start]])
 
