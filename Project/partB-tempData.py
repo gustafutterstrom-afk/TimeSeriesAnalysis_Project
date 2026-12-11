@@ -387,7 +387,7 @@ def print_np(name, p):
     vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
     print(f"{name} = np.array([{vals}])")
 
-print_np("A", A_star)
+print_np("A_star", A_star)
 print_np("C", model.C)
 print("MEAN", mean)
 
