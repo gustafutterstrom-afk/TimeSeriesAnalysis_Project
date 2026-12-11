@@ -75,13 +75,13 @@ def my_filter(A, C, y):
 
 def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
-    h = int(p["h"])
+    k = int(p["k"])
 
     C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
     A = np.array([1.000000, -1.082599, 0.206152, -0.123554, 0.000000, 0.000000, 0.000000, -0.089558, 0.089558])
 
 
-    pred=predict_variable(y, h, A, C, log_flag=True)
+    pred=predict_variable(y, k, A, C, log_flag=True)
     return pred
 
 def predict_bj(waterflow, temperature, nbd, inputModel1_A, inputModel1_C, inputModel2_A, inputModel2_C, BJmodel, k):
@@ -115,21 +115,36 @@ def predict_bj(waterflow, temperature, nbd, inputModel1_A, inputModel1_C, inputM
     KC = np.convolve(np.convolve(output_F1, output_F2), output_C)
     KD = np.convolve(np.convolve(output_D, output_B2), output_F1)
 
-    Fy, Gy = polydiv(output_C, output_D, k)
+    Fy, Gy = polydiv(KC, KA, k)
     Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
     Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
 
+    pred_yk = waterflow.copy()
+    # This is the predicted xt vector; it is known up to the start of the prediction.
+    pred_xk_temp = temperature.copy()
+    pred_xk_nbd = nbd.copy()
+
+    # Extend the arrays to hold future predictions
+    pred_yk = np.concatenate([pred_yk, np.zeros(k)])
+    pred_xk_temp = np.concatenate([pred_xk_temp, np.zeros(k)])
+    pred_xk_nbd = np.concatenate([pred_xk_nbd, np.zeros(k)])
+
+    temperature = np.concatenate([temperature, np.zeros(k)])
+    waterflow = np.concatenate([waterflow, np.zeros(k)])
+    nbd = np.concatenate([nbd, np.zeros(k)])
+
     # Predict the input signals.
     Fx1, Gx1 = polydiv(inputModel1_C, inputModel1_A, k)
-    xhatk1 = signal.lfilter(Gx1, inputModel1_C, temperature)
+    xhatk1 = signal.lfilter(Gx1, inputModel1_C, pred_xk_temp)
 
     Fx2, Gx2 = polydiv(inputModel2_C, inputModel2_A, k)
-    xhatk2 = signal.lfilter(Gx2, inputModel2_C, nbd)
+    xhatk2 = signal.lfilter(Gx2, inputModel2_C, pred_xk_nbd)
 
         # Form the predicted output signal using the predicted input signals.
     yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, temperature) +
             signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, nbd) +
             signal.lfilter(Gy, KC, waterflow))
+    print(yhatk[-15:], len(yhatk), waterflow[-15:], len(waterflow))
 
     return float(yhatk[-1])
 
