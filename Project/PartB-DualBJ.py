@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = True  # True to show plots, False to hide them
+PLOT = False  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -118,6 +118,9 @@ eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
 #cross_corr_plot(w_t=w_t2, eps_t=eps_t2, max_lag=300, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 
 x_multi = np.column_stack([tempData[:val1_start], nbdData[:val1_start]])
+
+
+
 
 model = MultiInputPEM(y=waterflowData[:val1_start], x=x_multi, A=1, B=B, F=A2, C=C1_0, D=A1_0, nk=[0, 0])
 model.set_free_params(
@@ -322,3 +325,36 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
 
 #evalute(val_wf1, val_temp1, val1_start, val1_end)
 evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
+
+def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
+    """
+    fitted_model must be the fitted TWO-input BJ model.
+
+    Input order:
+        0 = temperature
+        1 = NBD
+    """
+    model = {
+        "B1": np.asarray(fitted_model.B[0]).ravel().tolist(),
+        "B2": np.asarray(fitted_model.B[1]).ravel().tolist(),
+        "F1": np.asarray(fitted_model.F[0]).ravel().tolist(),
+        "F2": np.asarray(fitted_model.F[1]).ravel().tolist(),
+        "C": np.asarray(fitted_model.C).ravel().tolist(),
+        "D": np.asarray(fitted_model.D).ravel().tolist(),
+        "y_mean": float(y_mean),
+        "x1_mean": float(x1_mean),
+        "x2_mean": float(x2_mean),
+    }
+
+    print("BJ_MODEL = {")
+    for name, value in model.items():
+        print(f"    {name!r}: {value!r},")
+    print("}")
+
+print_bj_dictionary(
+    foundModel,
+    waterflow_mean,
+    temp_mean,
+    nbd_mean,
+)
+

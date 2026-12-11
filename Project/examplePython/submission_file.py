@@ -68,7 +68,6 @@ def predict_variable(data, h, A, C, log_flag=True):
 
     return float(prediction)
 
-
 def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na = len(A) - 1
@@ -76,16 +75,16 @@ def my_filter(A, C, y):
 
 def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
-    h = int(p["h"])
+    k = int(p["k"])
 
     C = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 0.056135])
     A = np.array([1.000000, -1.082599, 0.206152, -0.123554, 0.000000, 0.000000, 0.000000, -0.089558, 0.089558])
 
 
-    pred=predict_variable(y, h, A, C, log_flag=True)
+    pred=predict_variable(y, k, A, C, log_flag=True)
     return pred
 
-def predict_bj(waterflow, temperature,nbd, inputModel1, inputModel2, BJmodel, k):
+def predict_bj(waterflow, temperature, nbd, inputModel1_A, inputModel1_C, inputModel2_A, inputModel2_C, BJmodel, k):
     """
     Return the h-step waterflow forecast.
 
@@ -116,34 +115,51 @@ def predict_bj(waterflow, temperature,nbd, inputModel1, inputModel2, BJmodel, k)
     KC = np.convolve(np.convolve(output_F1, output_F2), output_C)
     KD = np.convolve(np.convolve(output_D, output_B2), output_F1)
 
-    Fy, Gy = polydiv(output_C, output_D, k)
+    Fy, Gy = polydiv(KC, KA, k)
     Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
     Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
 
-    # Predict the input signals.
-    Fx1, Gx1 = polydiv(inputModel1.C, inputModel1.A, k)
-    xhatk1 = signal.lfilter(Gx1, inputModel1.C, temperature)
+    pred_yk = waterflow.copy()
+    # This is the predicted xt vector; it is known up to the start of the prediction.
+    pred_xk_temp = temperature.copy()
+    pred_xk_nbd = nbd.copy()
 
-    Fx2, Gx2 = polydiv(inputModel2.C, inputModel2.A, k)
-    xhatk2 = signal.lfilter(Gx2, inputModel2.C, nbd)
+    # Extend the arrays to hold future predictions
+    pred_yk = np.concatenate([pred_yk, np.zeros(k)])
+    pred_xk_temp = np.concatenate([pred_xk_temp, np.zeros(k)])
+    pred_xk_nbd = np.concatenate([pred_xk_nbd, np.zeros(k)])
+
+    temperature = np.concatenate([temperature, np.zeros(k)])
+    waterflow = np.concatenate([waterflow, np.zeros(k)])
+    nbd = np.concatenate([nbd, np.zeros(k)])
+
+    # Predict the input signals.
+    Fx1, Gx1 = polydiv(inputModel1_C, inputModel1_A, k)
+    xhatk1 = signal.lfilter(Gx1, inputModel1_C, pred_xk_temp)
+
+    Fx2, Gx2 = polydiv(inputModel2_C, inputModel2_A, k)
+    xhatk2 = signal.lfilter(Gx2, inputModel2_C, pred_xk_nbd)
 
         # Form the predicted output signal using the predicted input signals.
     yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, temperature) +
             signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, nbd) +
             signal.lfilter(Gy, KC, waterflow))
+    print(yhatk[-15:], len(yhatk), waterflow[-15:], len(waterflow))
 
     return float(yhatk[-1])
 
 
 BJ_MODEL = {
-    'B': [-0.04159154809856067, 0.0, 0.0, 0.0, 0.0, -0.08550647937761821, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.01838201580770757],
-    'F': [1.0, -0.22460042345802023, -0.7050047435636322],
-    'C': [1.0, 0.11687348493325332, -0.596352795484884],
-    'D': [1.0, -0.9164175280737861, -0.7102583959215399, 0.44831767331000444, 0.1910860184194708],
-    'x_mean': 7.592935779816513,
+    'B1': [0.07244075903476276, 0.0, 0.0, 0.0, 0.0, -0.10546528162356693, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.06387997118841433],
+    'B2': [1.0, 0.5659759239452902, -0.09483054361343225, 0.02357766839051273, 0.07697673137942661],
+    'F1': [1.0, -0.2683601675013356, -0.5458343321257374],
+    'F2': [1.0, -0.32570341972275313, -0.6631300518931421],
+    'C': [1.0],
+    'D': [1.0, -1.000189627428944],
     'y_mean': 20.395871559633026,
+    'x1_mean': 7.592935779816513,
+    'x2_mean': 1.398348623853211,
 }
-
 # Temperature forecasting model.
 TEMP_A = np.array([1.0, -0.7286393746528835])
 TEMP_C = np.array([
@@ -154,7 +170,7 @@ TEMP_C = np.array([
 ])
 TEMP_MEAN = 7.5349459305634605
 
-D365 = np.array([1.0, *np.zeros(364), -1.0])
+D365 = np.array([1.0, *np.zeros(364), -1.0]) #Look for diff length if yearly convolve
 TEMP_A_STAR = np.convolve(TEMP_A, D365)
 
 # NBD forecasting model.
@@ -166,9 +182,9 @@ def solutionB(p):
     waterflow = np.asarray(p["waterflow"], dtype=float).ravel()
     temperature = np.asarray(p["temp"], dtype=float).ravel()
     nbd = np.asarray(p["nbd"], dtype=float).ravel()
-    h = int(p["h"])
+    k = int(p["k"])
 
-    if h < 1:
+    if k < 1:
         raise ValueError("h must be positive.")
 
     # Forecast temperature levels for horizons 1,...,h.
@@ -182,20 +198,17 @@ def solutionB(p):
             TEMP_C,
             log_flag=False,
         ) + TEMP_MEAN
-        for h in range(1, h + 1)
+        for h in range(1, k + 1)
     ])
 
     # predict_bj applies the BJ model's own training means internally.
-    pred_waterflow = predict_bj(
-        waterflow=waterflow,
-        temperature=temperature,
-        temp_forecasts=temp_forecasts,
-        model=BJ_MODEL,
-    )
+    # predict_bj applies the BJ model's own training means internally.
+    pred_waterflow = predict_bj(waterflow, temperature, nbd, inputModel1_A=TEMP_A, inputModel1_C=TEMP_C, inputModel2_A=NBD_A, inputModel2_C=NBD_C, BJmodel=BJ_MODEL, k=k)
+
 
     pred_nbd = predict_variable(
         nbd,
-        h,
+        k,
         NBD_A,
         NBD_C,
         log_flag=False,

@@ -57,8 +57,11 @@ def predict_variable(data, k, A, C, log_flag=True):
 
     Fk, Gk = polydiv(C, A, k)
 
-    y_extended = np.concatenate((y_model, np.zeros(k)))
-    yhat_k = signal.lfilter(Gk, C, y_extended)
+    #y_extended = np.concatenate((y_model, np.zeros(k)))
+    
+
+
+    yhat_k = signal.lfilter(Gk, C, y_model)
 
     # Transform prediction back if necessary
     if log_flag:
@@ -73,6 +76,57 @@ def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na = len(A) - 1
     return e_hat[na:]
+
+
+
+def predict_bj(waterflow, temperature, nbd,
+               inputModel1_A, inputModel1_C, inputModel2_A, inputModel2_C,
+               BJmodel, k, L=400):
+    k = int(k)
+    L = max(L, k + 1)
+
+    y_mean = BJmodel["y_mean"]
+    y = np.asarray(waterflow, dtype=float).ravel() - y_mean
+    x1 = np.asarray(temperature, dtype=float).ravel() - BJmodel["x1_mean"]
+    r = np.asarray(nbd, dtype=float).ravel().copy()
+    r[r == -1] = 0.0                                   # missing rain -> 0
+    x2 = r - BJmodel["x2_mean"]
+
+    Bs = [np.asarray(BJmodel["B1"], float), np.asarray(BJmodel["B2"], float)]
+    Fs = [np.asarray(BJmodel["F1"], float), np.asarray(BJmodel["F2"], float)]
+    C = np.asarray(BJmodel["C"], float)
+    D = np.asarray(BJmodel["D"], float)
+    xs = [x1, x2]
+    As = [np.asarray(inputModel1_A, float), np.asarray(inputModel2_A, float)]
+    Cs = [np.asarray(inputModel1_C, float), np.asarray(inputModel2_C, float)]
+
+    # pad with k zeros: the last output sample is then the forecast for day (today + k)
+    pad = np.zeros(k)
+    y = np.concatenate([y, pad])
+    xs = [np.concatenate([x, pad]) for x in xs]
+
+    # noise part: n = y - sum_j B_j/F_j x_j is ARMA, D n = C e
+    n = y.copy()
+    for x, B, F in zip(xs, Bs, Fs):
+        n = n - lfilter(B, F, x)
+    Fn, Gn = polydiv(C, D, k)
+    yhat = lfilter(Gn, C, n)
+
+    # input parts: sum_i h_i x(t-i); known x for lags i >= k, predicted x for lags i < k
+    impulse = np.concatenate(([1.0], np.zeros(L - 1)))
+    for x, B, F, A_x, C_x in zip(xs, Bs, Fs, As, Cs):
+        h = lfilter(B, F, impulse)
+        h_tail = h.copy()
+        h_tail[:k] = 0.0
+        q = lfilter(h_tail, [1.0], x)
+        for i in range(k):
+            Fx, Gx = polydiv(C_x, A_x, k - i)          # (k-i)-step predictor of x
+            xhat = lfilter(Gx, C_x, x)                 # xhat[t'] predicts x[t'] from t'-(k-i)
+            q[i:] += h[i] * xhat[: len(x) - i]
+        yhat = yhat + q
+
+    return float(yhat[-1] + y_mean)
+
 
 def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
@@ -90,7 +144,11 @@ def solutionA(p):
 def solutionB(p):
     y_temp = np.asarray(p["temp"], dtype=float).ravel()
     y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
+    y_wf = np.asarray(p["waterflow"], dtype=float).ravel()
+    y_nbd = y_nbd.copy()
+    y_nbd[y_nbd == -1] = 0
     k = int(p["k"])
+    temp_raw = y_temp.copy()                                 
 
     C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
     A_temp = np.array([1.0, -0.7286393746528835])
@@ -105,7 +163,39 @@ def solutionB(p):
     C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
     pred_nbd=predict_variable(y_nbd,k,A_nbd,C_nbd,log_flag=False)
 
-    return [p['waterflow'][-1], pred_temp+mean_temp, pred_nbd]
+    BJmodel = {
+    'B1': [0.07244075903476276, 0.0, 0.0, 0.0, 0.0, -0.10546528162356693, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.06387997118841433],
+    'B2': [1.0, 0.5659759239452902, -0.09483054361343225, 0.02357766839051273, 0.07697673137942661],
+    'F1': [1.0, -0.2683601675013356, -0.5458343321257374],
+    'F2': [1.0, -0.32570341972275313, -0.6631300518931421],
+    'C': [1.0],
+    'D': [1.0, -1.000189627428944],
+    'y_mean': 20.395871559633026,
+    'x1_mean': 7.592935779816513,
+    'x2_mean': 1.398348623853211,
+
+}       # Read the fitted BJ polynomials.
+    output_B1 = np.asarray(BJmodel["B1"], dtype=float)
+    output_B2 = np.asarray(BJmodel["B2"], dtype=float)
+    output_F1 = np.asarray(BJmodel["F1"], dtype=float)
+    output_F2 = np.asarray(BJmodel["F2"], dtype=float)
+    output_C = np.asarray(BJmodel["C"], dtype=float)
+    output_D = np.asarray(BJmodel["D"], dtype=float)
+
+
+    # Form the BJ prediction polynomials.
+    KA = np.convolve(np.convolve(output_D, output_F1), output_F2)
+    KB = np.convolve(np.convolve(output_D, output_B1), output_F2)
+    KC = np.convolve(np.convolve(output_F1, output_F2), output_C)
+    KD = np.convolve(np.convolve(output_D, output_B2), output_F1)
+
+    Fy, Gy = polydiv(KC, KA, k)
+    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
+    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
+
+
+    pred_water = predict_bj(y_wf, temp_raw, y_nbd, A_star, C_temp, A_nbd, C_nbd, BJmodel, k)
+    return [pred_water, pred_temp+mean_temp, pred_nbd]
 
 state = {'days': 0}  # variables kept between days (calls
 
