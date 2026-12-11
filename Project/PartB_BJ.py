@@ -74,9 +74,6 @@ dates, waterflowData, tempData, nbdData = load_data()  # Load the data into glob
 
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
-
-
-
 ################## Cross-correlation####################
 #cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
 #cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
@@ -107,8 +104,6 @@ test_mean1, test_mean = np.mean(eps_t), np.mean(w_t1)
 print("means", test_mean1, test_mean)
 #eps_t= eps_t-test_mean1
 #w_t1= w_t1- test_mean
-
-
 
 ############ Model order approximation BJ poly ###############
 cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2="eps") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
@@ -193,20 +188,7 @@ model_ba2.summary()
 
 k =15                                    # How far ahead do we wish to predict.
 
-# This is the predicted yt vector; it is known up to the start of the prediction.
-#pred_yk = val_wf1[:val1_start-1].copy()
-# This is the predicted xt vector; it is known up to the start of the prediction.
-
-
 pred_xk, _,_ = predict(val_temp1,TEMP_A,TEMP_C,k, cut = False)
-
-# Extend the arrays to hold future predictions
-"""pred_yk = np.concatenate([pred_yk, np.zeros(kMax)])
-pred_xk = np.concatenate([pred_xk, np.zeros(kMax)])"""
-
-# This is the variance of the predictions; zero up to the start of the prediction.
-"""var_yk = np.zeros(val1_start + kMax)
-var_xk = np.zeros(val1_start + kMax)"""
 
 # Form the BJ prediction polynomials
 KA = np.convolve(model_ba2.D, model_ba2.F)
@@ -215,12 +197,8 @@ KC = np.convolve(model_ba2.F, model_ba2.C)
 
 Fy, Gy = polydiv(KC, KA, k)
 Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
-print(Gy, KC)
-pzmap(Gy,KC)
+#pzmap(Gy,KC)
 
-
-"""lC3 = len(TEMP_C)
-lKC = len(KC)"""
 yhatk = signal.lfilter(Fhh, [1], pred_xk) + signal.lfilter(Ghh, KC, val_temp1) + signal.lfilter(Gy, KC, val_wf1)
 
 plt.figure(figsize=(12, 6))
@@ -234,14 +212,10 @@ plt.show()
 
 
 
-
 def evalute (valset_wf,valset_temp, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
         pred_xk, _,_ = predict(valset_temp,TEMP_A,TEMP_C,k, cut = False)
-        KA = np.convolve(model_ba2.D, model_ba2.F)
-        KB = np.convolve(model_ba2.D, model_ba2.B)
-        KC = np.convolve(model_ba2.F, model_ba2.C)
 
         Fy, Gy = polydiv(KC, KA, k)
         Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
@@ -259,7 +233,6 @@ def evalute (valset_wf,valset_temp, valset_start, valset_end):
 
         test_ind = np.arange(model_start + cut, model_start + cut + len(valset_wf))
         ynaive, var_naive,  e_naive  = naive_pred(waterflowData, test_ind, k)# Last observed value!
-        ynaiveS, var_season, e_season = naive_pred(waterflowData, test_ind, k, season_k=365)
 
         print(f'  mean of res: {np.mean(res_val):.3f} expected=0')
 
@@ -284,7 +257,6 @@ def evalute (valset_wf,valset_temp, valset_start, valset_end):
         ax[0].plot(t, valset_wf + waterflow_mean, label='Waterflow')
         ax[0].plot(t, yhatk + waterflow_mean, label=f'{k}-step prediction')
         ax[0].plot(t, ynaive, label=f'{k}-step naive prediction')
-        ax[0].plot(t, ynaiveS, ':',  label='Seasonal naive (365)')
         ax[0].axvline(x=t[split], color='red', linestyle=':', label='Prediction starts')
         ax[0].set_ylabel('Waterflow'); ax[0].legend(); ax[0].grid(True)
 
@@ -338,113 +310,25 @@ def evalute (valset_wf,valset_temp, valset_start, valset_end):
         v = slice(split, split + N_val)
         y_true    = waterflowData[v] + waterflow_mean              # validation data, original domain
         ynaive_v  = ynaive[v]
-        ynaiveS_v = ynaiveS[v]
 
         # sanity check, should print True
         print(f'  alignment check: {np.allclose(ynaive_v, tempData[valset_start - k : valset_end - k])}')
 
         e_model  = res_val                   # y - y_hat (the mean cancels)
         e_naive_v  = y_true - ynaive_v
-        e_season_v = y_true - ynaiveS_v
 
         var_y = np.var(y_val)                # variance of the validation data (same as np.var(y_true))
 
         # variance of the errors (as in your original prints)
-        v_model, v_naive, v_season = np.var(e_model), np.var(e_naive_v), np.var(e_season_v)
+        v_model, v_naive = np.var(e_model), np.var(e_naive_v)
         # MSE, as the project defines it (does not subtract the mean error)
-        m_model, m_naive, m_season = np.mean(e_model**2), np.mean(e_naive_v**2), np.mean(e_season_v**2)
+        m_model, m_naive = np.mean(e_model**2), np.mean(e_naive_v**2)
 
-        print(f'  var of errors   model: {v_model:.4f} | naive: {v_naive:.4f} | seasonal naive: {v_season:.4f}')
-        print(f'  NMSE            model: {m_model/var_y:.3f} | naive: {m_naive/var_y:.3f} | seasonal naive: {m_season/var_y:.3f}')
-        print(f'  ratio model/naive: {m_model/m_naive:.2f}   model/seasonal: {m_model/m_season:.2f}')
+        print(f'  var of errors   model: {v_model:.4f} | naive: {v_naive:.4f}')
+        print(f'  NMSE            model: {m_model/var_y:.3f} | naive: {m_naive/var_y:.3f}')
+        print(f'  ratio model/naive: {m_model/m_naive:.2f} ')
         print(f'  The model explains          {100*(1 - m_model/var_y):6.1f}% of the variance.')
         print(f'  The naive explains          {100*(1 - m_naive/var_y):6.1f}%')
-        print(f'  The seasonal naive explains {100*(1 - m_season/var_y):6.1f}%')
 
 #evalute(val_wf1, val_temp1, val1_start, val1_end)
 evalute(val_wf2,val_temp2, val2_start, val2_end)
-
-
-"""
-for k in range(1, kMax+1):
-    # Compute the prediction polynomials for the input signal.
-    Fx, Gx = polydiv(TEMP_C, TEMP_A, k)
-    
-    # Compute the prediction polynomials for the output signal.
-    Fy, Gy = polydiv(model_ba2.C, model_ba2.D, k)
-    Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
-    
-    # Predict the input signal.
-    i = val1_start - 1 + k - 1
-    pred_xk[i] = Gx @ temp_model[i:i-len(Gx):-1] - \
-                 TEMP_C[1:] @ pred_xk[i-1:i-lC3:-1]
-    
-    # Predict the output signal.
-    FhhKC = np.convolve(Fhh, KC)
-    pred_yk[i] = FhhKC @ pred_xk[i:i-len(FhhKC):-1] + \
-                 Ghh @ temp_model[i:i-len(Ghh):-1] + \
-                 Gy @ waterflow_model[i:i-len(Gy):-1] - \
-                 KC[1:] @ pred_yk[i-1:i-lKC:-1]
-    
-    # The theoretical variances.
-        var_xk[i] = np.sum(Fx**2) * var_ex
-    var_yk[i] = np.sum(Fy**2) * var_ey + np.sum(Fhh**2) * var_xk[i]
-
-print('Predictions complete!')
-
-	
-indV = np.arange(val1_start-1, val1_start+kMax-1)
-
-plt.figure(figsize=(12, 6))
-plt.plot(y[:val1_start+kMax-1], label='Output data')
-plt.plot(np.arange(val1_start-1, val1_start+kMax-1), pred_yk[val1_start-1:val1_start+kMax-1], label='Predicted output')
-plt.plot(indV, pred_yk[indV] + 2*np.sqrt(var_yk[indV]), 'b:', linewidth=1.5)
-plt.plot(indV, pred_yk[indV] - 2*np.sqrt(var_yk[indV]), 'b:', linewidth=1.5)
-plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=2, label='Prediction starts')
-plt.xlim([val1_start-30, val1_start+kMax])
-plt.legend(loc='upper left')
-plt.title('Predicting the output for k=1, 2, ...')
-plt.xlabel('Time')
-plt.ylabel('Output signal')
-plt.grid(True)
-plt.show()"""
-
-
-
-
-
-
-
-
-
-#################### CHECK ccf between x and etilde, should be zero if all output dependency from the data is described in the model ###############
-
-"""whiteness_test(e, alpha=0.05)
-print ("acf")
-check_if_normal(acf_e[1:], which_test='J')
-print("pacf")
-check_if_normal(pacf_e[1:], which_test='J')
-"""
-
-#plt.show()
-
-
-
-
-
-"""rng = np.random.default_rng(0)
-w = np.sqrt(2.0) * rng.standard_normal(len(waterflow_model[len(model_ba2.F)-3:])) # noise 
-
-#Adding the full model back into the fit with the output
-xfilt = signal.lfilter(model_ba2.B, model_ba2.F, temp_model) #+ signal.lfilter(model_ba2.C, model_ba2.D, w)
-y_cut = waterflow_model[len(model_ba2.F):]
-xfilt_cut = xfilt[len(model_ba2.F):]
-
-############# Lägga till mean? isåfall vilket? y_mean eller input_mean?
-fig, ax = plt.subplots(figsize=(14, 5))
-ax.plot(y_cut, label='Output y', alpha=0.7 )
-ax.plot(xfilt_cut, label='Filtered input (B/A2)x', alpha=0.7)
-ax.legend()
-ax.grid(True)
-plt.show()"""
-
