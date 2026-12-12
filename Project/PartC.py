@@ -184,15 +184,45 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
 
         Rx_k = Rx_t1.copy()
 
-        for k0 in range(1, k + 1):
-            Ck = np.r_[[-y[t+k-l] for l in lagA],     # observed if l >= k, otherwise predicted y
-                [ x[t+k-l] for l in lagB],     # observed if l >= k, otherwise predicted x
+        """for k0 in range(1, k+1):
+            y_path = np.zeros(len(lagA))
+            x_path = np.zeros(len(lagB))
+            for l in lagA: 
+                if t+k0-l <= 0:
+                    y_path[l-1] = -y[t+k0-l]
+                elif t+k0-l > 0:
+                    y_path[l-1] = yhat_t[t+k0-l]
+
+            for l in lagB: 
+                if t+k0-l <= 0:
+                    x_path[l-1] = x[t+k0-l] 
+                elif t+k0-l > 0:
+                    x_path[l-1] = xt[:, t+k0-l]
+            
+            
+            Ck = np.r_[y_path,     # observed if l >= k, otherwise predicted y
+                x_path,     # observed if l >= k, otherwise predicted x
                 [h_et[t+k-l] for l in lagC]]   # observed if l >= k, otherwise 0
             Ak = np.linalg.matrix_power(A, k0)
             yk = (Ck @ Ak @ xt[:, t])  # \hat{y}_{t+k|t} = C_{t+k|t} A^k x_{t|t}
-            Rx_k = A @ Rx_k @ A.T + Re  # R_{t+k+1|t}^{x,x} = A R_{t+k|t}^{x,x} A^T + Re
+            Rx_k = A @ Rx_k @ A.T + Re  # R_{t+k+1|t}^{x,x} = A R_{t+k|t}^{x,x} A^T + Re"""
+        # Predict all k input values from the same origin t.
+
+        y_work = np.r_[y[:t + 1], np.zeros(k)]
+        x_work = np.r_[x[:t + 1], xhatk]
+        e_work = np.r_[h_et[:t + 1], np.zeros(k)]
+
+        for k0 in range(1, k + 1):
+            s = t + k0
+            Ck = np.r_[
+                -y_work[s - lagA],
+                x_work[s - lagB],
+                e_work[s - lagC],
+            ]
+            y_work[s] = Ck @ xt[:, t]  # A is the identity in your code.
+
+        yhat_t1[t + k] = y_work[t + k]
         
-        yhat_t1[t + k] = yk  # Note that this should be stored at t+k.
             
 
     
@@ -215,7 +245,7 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
         print()
 
     examine_tested_params()
-    testDataInd = np.arange(startInd-200, N)
+    testDataInd = np.arange(startInd, N)
 
     plt.figure(figsize=(10, 6))
     plt.plot(y[testDataInd], label='Realisation')
@@ -236,6 +266,6 @@ KalmanARMA(
     foundModel_A2=A21,
     foundModel_C=C11,
     foundModel_A1=A11,
-    k=15,
+    k=1,
     val_start=model_start
 )
