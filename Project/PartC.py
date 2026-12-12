@@ -138,19 +138,13 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
     yhatP = signal.lfilter(Fhh, 1, xhatk) + signal.lfilter(Ghh, KC, x) + signal.lfilter(Gy, KC, y)
     eP = y[val_start:] - yhatP[val_start:]
 
-    print(KA)
-    print(KB)
-    print(KC)
-
-
     lagA = np.flatnonzero(KA[1:] != 0) + 1      # lags of the free a-coefficients
     lagB = np.flatnonzero(KB != 0)              # lags of the free b-coefficients (incl. lag 0)
     lagC = np.flatnonzero(KC[1:] != 0) + 1      # lags of the free c-coefficients
 
     noPar  = len(lagA) + len(lagB) + len(lagC)
-    print(noPar)
     theta0 = np.r_[KA[lagA], KB[lagB], KC[lagC]]
-    print(theta0)
+    trueParams = theta0.copy()
 
     xt = np.zeros((noPar, N))
     xt[:, 1] = theta0
@@ -165,9 +159,8 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
     yhat_t1 = np.zeros(N)
     xStd = np.zeros((noPar, N))
     startInd = max(lagA.max(initial=0), lagB.max(initial=0), lagC.max(initial=0)) + 1
-    print(startInd)
 
-    for t in range(startInd, N-2):
+    for t in range(startInd, N-k):
         x_t1 = A @ xt[:, t-1]
 
         C = np.r_[[-y[t-l] for l in lagA],
@@ -186,49 +179,53 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
 
         xStd[:, t] = np.sqrt(np.diag(Rx_t))
 
-        tt = t + k
-        Ck = np.r_[[-y[tt-l] for l in lagA],     # observed if l >= k, otherwise predicted y
-                [ x[tt-l] for l in lagB],     # observed if l >= k, otherwise predicted x
-                [h_et[tt-l] for l in lagC]]   # observed if l >= k, otherwise 0
-        yhat_t1[t+1] = Ck @ x_t1
+
+        #########################
+
+        Rx_k = Rx_t1.copy()
+
+        for k0 in range(1, k + 1):
+            Ck = np.r_[[-y[t+k-l] for l in lagA],     # observed if l >= k, otherwise predicted y
+                [ x[t+k-l] for l in lagB],     # observed if l >= k, otherwise predicted x
+                [h_et[t+k-l] for l in lagC]]   # observed if l >= k, otherwise 0
+            Ak = np.linalg.matrix_power(A, k0)
+            yk = (Ck @ Ak @ xt[:, t])  # \hat{y}_{t+k|t} = C_{t+k|t} A^k x_{t|t}
+            Rx_k = A @ Rx_k @ A.T + Re  # R_{t+k+1|t}^{x,x} = A R_{t+k|t}^{x,x} A^T + Re
+        
+        yhat_t1[t + k] = yk  # Note that this should be stored at t+k.
+            
 
     
     def examine_tested_params():
-        KA0 = np.convolve(A1, A2)
-        KB0 = np.convolve(A1, B)
-        KC0 = np.convolve(A2, C1)
-
-        trueParams = np.array([KA0[1], KA0[2], KB0[0], KB0[1], KB0[2], KC0[2]])
-
+        KA0 = KA.copy()
+        KB0 = KB.copy()
+        KC0 = KC.copy()
 
         plotWithConf(np.arange(N), xt.T, xStd.T, trueParams)
-        plt.axvline(x=modelLim-1, color='red', linestyle=':', linewidth=1)
+        plt.axvline(x=startInd-1, color='red', linestyle=':', linewidth=1)
         plt.xlim([startInd-1, N-1])
         plt.ylim([-1.5, 1.5])
         plt.title(f'Estimated parameters, with Re = {Re[0,0]:.6f} and Rw = {Rw:.3f}')
         plt.xlabel('Time')
         plt.show()
 
-        print(f'Using code version {codeVersion}:')
         print('The final values of the Kalman estimated parameters are:')
         for k0 in range(len(trueParams)):
-            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, N-2]:5.2f} (+/- {xStd[k0, N-2]:5.4f}).')
+            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -1]:5.2f} (+/- {xStd[k0, -1]:5.4f}).')
         print()
 
     examine_tested_params()
-    """
-    def plot1step():
-        testDataInd = np.arange(modelLim-200, N)
+    testDataInd = np.arange(startInd-200, N)
 
-        plt.figure(figsize=(10, 6))
-        plt.plot(y[testDataInd], label='Realisation')
-        plt.plot(yhat_t1[testDataInd], label='Kalman estimate (with predicted input)')
-        plt.plot(yhatP[testDataInd], label='Polynomial estimate')
-        plt.title('One-step prediction of the validation data')
-        plt.xlabel('Time')
-        plt.legend(loc='lower left')
-        plt.show()
-    """
+    plt.figure(figsize=(10, 6))
+    plt.plot(y[testDataInd], label='Realisation')
+    plt.plot(yhat_t1[testDataInd], label='Kalman estimate (with predicted input)')
+    plt.plot(yhatP[testDataInd], label='Polynomial estimate')
+    plt.title('One-step prediction of the validation data')
+    plt.xlabel('Time')
+    plt.legend(loc='lower left')
+    plt.show()
+
 
 KalmanARMA(
     y=waterflow_model,
