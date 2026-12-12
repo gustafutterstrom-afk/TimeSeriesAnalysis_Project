@@ -211,7 +211,7 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
 
         print('The final values of the Kalman estimated parameters are:')
         for k0 in range(len(trueParams)):
-            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -1]:5.2f} (+/- {xStd[k0, -1]:5.4f}).')
+            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -k-1]:5.2f} (+/- {xStd[k0, -1]:5.4f}).')
         print()
 
     examine_tested_params()
