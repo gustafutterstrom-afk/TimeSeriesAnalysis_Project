@@ -88,7 +88,6 @@ def solutionA(p):
     return pred
 
 
-
 def solutionB(p):
 
 
@@ -111,24 +110,22 @@ def solutionB(p):
     'x1_mean': 7.592935779816513,
     'x2_mean': 0.0,
     }
-    
+                             
 
-                               
-
-    C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
-    A_temp = np.array([1.0, -0.7286393746528835])
+    #C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
+    #A_temp = np.array([1.0, -0.7286393746528835])
     mean_temp = 7.5349459305634605
     y_temp = y_temp-mean_temp
-    D365 = np.array([1.0, *np.zeros(364), -1.0])
-    A_star = np.convolve(A_temp, D365)
+    #D365 = np.array([1.0, *np.zeros(364), -1.0])
+    #A_star = np.convolve(A_temp, D365)
     A_star= np.array([1.0,-0.75874529,0, -0.08826566, *np.zeros(361), -0.42230147, 0.2631629])
     C_temp = np.array([1.0,0,0,-0.11223741, *np.zeros(361), -0.38573186, 0.0])
-    pred_temp=predict_variable(y_temp,k,A_star,C_temp,log_flag=False)
+    #pred_temp=predict_variable(y_temp,k,A_star,C_temp,log_flag=False)
 
 
     A_nbd = np.array([1.000000, -1.149465, 0.151007])
     C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
-    pred_nbd=predict_variable(y_nbd,k,A_nbd,C_nbd,log_flag=False)
+    #pred_nbd=predict_variable(y_nbd,k,A_nbd,C_nbd,log_flag=False)
 
 
     y_wf = y_wf-BJmodel["y_mean"]
@@ -167,72 +164,7 @@ def solutionB(p):
             signal.lfilter(Gy, KC, y_wf))
 
 
-    return [yhatk[-1]+BJmodel["y_mean"], pred_temp+mean_temp, pred_nbd]
-
-
-    k = int(p["k"])
-    y_wf  = np.asarray(p["waterflow"], float).ravel()
-    y_tmp = np.asarray(p["temp"], float).ravel()
-    y_nbd = np.asarray(p["nbd"], float).ravel().copy()
-    y_nbd[y_nbd == -1] = 0
-
-    Y_MEAN, X1_MEAN, X2_MEAN = 20.395871559633026, 7.592935779816513, 0.0
-    wf_c, tmp_c, nbd_c = y_wf - Y_MEAN, y_tmp - X1_MEAN, y_nbd - X2_MEAN
-
-    # ---- input models (unchanged, but with the consistent mean) ----
-    C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
-    A_temp = np.array([1.0, -0.7286393746528835])
-    A_star = np.convolve(A_temp, np.array([1.0, *np.zeros(364), -1.0]))
-    A_nbd = np.array([1.000000, -1.149465, 0.151007])
-    C_nbd = np.array([1.000000, -0.974432, 0.000000])
-
-    pred_temp = predict_variable(tmp_c, k, A_star, C_temp, log_flag=False)  # pads internally
-    pred_nbd  = predict_variable(nbd_c, k, A_nbd, C_nbd, log_flag=False)
-
-    # ---- BJ model (your BJmodel dict, unchanged) ----
-    # output_B1, output_B2, output_F1, output_F2, output_C, output_D as before
-
-    BJmodel = {
-        'B1': [-0.0312755314528197, 0.0, 0.0, 0.0, 0.0, -0.08280794730214759, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.03458619862606395],
-        'B2': [-0.012366607391928339, 0.02947788263592196, 0.0028323925909850525, 0.06717257025212428],
-        'F1': [1.0, -0.20192131526063092, -0.7332737409153771],
-        'F2': [1.0, -1.405801013154026, 0.43019361371526615],
-        'C': [1.0, -0.12432189766764386],
-        'D': [1.0, -1.0988526928601845, 0.0, 0.0, 0.0, 0.11296309577440859],
-        'y_mean': 20.395871559633026,
-        'x1_mean': 7.592935779816513,
-        'x2_mean': 0.0,
-    } 
-
-    output_B1 = np.asarray(BJmodel["B1"], dtype=float)
-    output_B2 = np.asarray(BJmodel["B2"], dtype=float)
-    output_F1 = np.asarray(BJmodel["F1"], dtype=float)
-    output_F2 = np.asarray(BJmodel["F2"], dtype=float)
-    output_C = np.asarray(BJmodel["C"], dtype=float)
-    output_D = np.asarray(BJmodel["D"], dtype=float)
-    KA = np.convolve(np.convolve(output_D, output_F1), output_F2)
-    KB = np.convolve(np.convolve(output_D, output_B1), output_F2)
-    KC = np.convolve(np.convolve(output_F1, output_F2), output_C)
-    KD = np.convolve(np.convolve(output_D, output_B2), output_F1)
-
-    Fy, Gy   = polydiv(KC, KA, k)
-    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
-    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
-    Fx1, Gx1 = polydiv(C_temp, A_star, k)
-    Fx2, Gx2 = polydiv(C_nbd, A_nbd, k)
-
-    # ---- pad with k zeros so the LAST sample is the forecast for day t ----
-    pad = np.zeros(k)
-    wf_p, tmp_p, nbd_p = [np.concatenate([s, pad]) for s in (wf_c, tmp_c, nbd_c)]
-
-    xhat1 = signal.lfilter(Gx1, C_temp, tmp_p)
-    xhat2 = signal.lfilter(Gx2, C_nbd, nbd_p)
-
-    yhatk = (signal.lfilter(Fh1, 1, xhat1) + signal.lfilter(Gh1, KC, tmp_p) +
-             signal.lfilter(Fh2, 1, xhat2) + signal.lfilter(Gh2, KC, nbd_p) +
-             signal.lfilter(Gy,  KC, wf_p))
-
-    return [yhatk[-1] + Y_MEAN, pred_temp + X1_MEAN, pred_nbd + X2_MEAN]
+    return [yhatk[-1]+BJmodel["y_mean"], xhatk1[-1]+mean_temp, xhatk2[-1]]
 
 state = {'days': 0}  # variables kept between days (calls
 
