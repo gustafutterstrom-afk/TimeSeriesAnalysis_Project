@@ -60,7 +60,7 @@ val2_end = 2000
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 
 with np.load(TEMP_MODEL_PATH) as fitted:
-    TEMP_A = np.asarray(fitted["A"], dtype=float).ravel()
+    TEMP_A = np.asarray(fitted["A_star"], dtype=float).ravel()
     TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
 
 NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
@@ -80,7 +80,8 @@ with np.load(poly_path_temp_model2) as fitted:
     B12 = np.asarray(fitted["B11"], dtype=float).ravel()
     A22 = np.asarray(fitted["A21"], dtype=float).ravel()
     etilde2 = np.asarray(fitted["errortilde"], dtype=float).ravel()
-
+print(TEMP_A, len(TEMP_A))
+print(TEMP_C, len(TEMP_C))
 
 #Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
@@ -115,17 +116,17 @@ B_free2 = (np.asarray(B12) != 0).tolist()
 A2 = [A21, A22] # r=2
 A_free21=(np.asarray(A21) != 0).tolist()
 A_free22=(np.asarray(A22) != 0).tolist()
-A1 = [1, 1, 0,0,0,1]
-C1 = [1, 1]
+A1 = [1,1]
+C1 = [1,0,0,0,0,1]
 
-x_multi = np.column_stack([tempData[:val1_start], nbdData[:val1_start]])
+x_multi = np.column_stack([temp_model, nbd_model])
 
-model = MultiInputPEM(y=waterflowData[:val1_start], x=x_multi, A=1, B=B, F=A2, C=C1, D=A1, nk=[0, 0])
+model = MultiInputPEM(y=waterflow_model, x=x_multi, A=1, B=B, F=A2, C=C1, D=A1, nk=[0, 0])
 model.set_free_params(
     B_free=[B_free1,B_free2],
     F_free=[A_free21,A_free22],
-    C_free=[False,True],
-    D_free=[False, True, False, False, False, True]
+    C_free=[False,False,False,False,False,True],
+    D_free=[False, True]
 )
 #C_free=[False, False, False, False, False, True],
 
@@ -133,7 +134,7 @@ foundModel = model.fit(method='LS', verbose=0)
 foundModel.summary()
 
 etilde_final = foundModel.resid #samma som etilde i labben, kollade igår
-acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=30, return_val=True)
+acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=30, return_val=True, includeZeroLag= False)
 print ("acf")
 check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
@@ -302,7 +303,7 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
         
         ### ========Model vs naive, validation window only =========
         v = slice(split, split + N_val)
-        y_true    = waterflowData[v] + waterflow_mean              # validation data, original domain
+        y_true    = waterflowData[valset_start:valset_end] + waterflow_mean              # validation data, original domain
         ynaive_v  = ynaive[v]
 
         # sanity check, should print True
@@ -327,6 +328,7 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
 evalute(val_wf1, val_temp1,val_nbd1, val1_start, val1_end)
 #evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
 
+
 def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
     model = {
         "B1": np.asarray(fitted_model.B[0]).ravel().tolist(),
@@ -340,7 +342,7 @@ def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
         "x2_mean": float(x2_mean),
     }
 
-    print("BJ_MODEL = {")
+    print("BJmodel = {")
     for name, value in model.items():
         print(f"    {name!r}: {value!r},")
     print("}")

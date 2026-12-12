@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -60,14 +60,8 @@ val2_end = 2000
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 
 with np.load(TEMP_MODEL_PATH) as fitted:
-    TEMP_A = np.asarray(fitted["A"], dtype=float).ravel()
+    TEMP_A = np.asarray(fitted["A_star"], dtype=float).ravel()
     TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
-
-NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
-
-with np.load(NBD_MODEL_PATH) as fitted:
-    NBD_A = np.asarray(fitted["A"], dtype=float).ravel()
-    NBD_C = np.asarray(fitted["C"], dtype=float).ravel()
 
 #Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
@@ -99,6 +93,7 @@ waterflow_model = waterflow_model[len(np.array([1]+364*[0]+[-1]))-1:]"""
 ############# Data filtration ##############
 eps_t = my_filter(TEMP_A, TEMP_C, waterflow_model)
 w_t1 = my_filter(TEMP_A, TEMP_C, temp_model)
+whiteness_test(w_t1)
 
 test_mean1, test_mean = np.mean(eps_t), np.mean(w_t1)
 print("means", test_mean1, test_mean)
@@ -110,7 +105,8 @@ cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2=
 ##Below, we shouldn't reuse epst and wt
 
 
-B_init = np.array([1]+[0]*62)
+#B_init = np.array([1]+[0]*62)
+B_init = np.array([0]*5+[1,1])
 A2_init = np.array([1,0,0]) #r=2
 
 #C1_init = np.array([1,1,1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
@@ -120,14 +116,17 @@ C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, int
 A1_init = np.array([1])
 
 
-B_free  = np.zeros(63, dtype=bool)
+"""B_free  = np.zeros(63, dtype=bool)
 B_free[0] = True
 B_free[5] = True
 B_free[39] = False
-B_free[62] = True
+B_free[62] = True"""
 
+B_free = np.array([True,True,True, True, True])
+A21_free = np.array([False,True,True])   
 
-A21_free = np.array([False,True,True])          
+B_free = np.array([False,False,False, False, False, True, True])
+A21_free = np.array([True, True, True])   
 #C1_free = np.array([False, True, True])                
 #A1_free = np.array([False, True, True, True, True]) # AR(1) based on pacf
 
@@ -215,7 +214,7 @@ plt.grid(True)
 plt.show()
 
 
-
+"""
 def evalute (valset_wf,valset_temp, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
@@ -335,4 +334,4 @@ def evalute (valset_wf,valset_temp, valset_start, valset_end):
         print(f'  The naive explains          {100*(1 - m_naive/var_y):6.1f}%')
 
 #evalute(val_wf1, val_temp1, val1_start, val1_end)
-evalute(val_wf2,val_temp2, val2_start, val2_end)
+evalute(val_wf2,val_temp2, val2_start, val2_end)"""

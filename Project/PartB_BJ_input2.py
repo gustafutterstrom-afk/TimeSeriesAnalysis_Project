@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -57,19 +57,13 @@ val1_end = 1880
 val2_start = 1940
 val2_end = 2000
 
-TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
-
-with np.load(TEMP_MODEL_PATH) as fitted:
-    TEMP_A = np.asarray(fitted["A"], dtype=float).ravel()
-    TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
-
 NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
 
 with np.load(NBD_MODEL_PATH) as fitted:
     NBD_A = np.asarray(fitted["A"], dtype=float).ravel()
     NBD_C = np.asarray(fitted["C"], dtype=float).ravel()
 
-poly_path_temp_model = Path(__file__).resolve().with_name("tempBJ_model.npz")
+poly_path_temp_model = Path(__file__).resolve().with_name("tempBJ_model_input1.npz")
 
 with np.load(poly_path_temp_model) as fitted:
     B11 = np.asarray(fitted["B11"], dtype=float).ravel()
@@ -92,7 +86,7 @@ nbdData[nbdData == -1] = 0
 
 temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
-nbd_mean = 0 #np.mean(nbdData[model_start:model_end])
+nbd_mean =0 #np.mean(nbdData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData,start= model_start, end = model_end, mean_value=waterflow_mean)
 val_wf1 = datasplit(waterflowData,start= model_start, end = val1_end, mean_value=waterflow_mean)
@@ -102,19 +96,30 @@ nbd_model = datasplit(nbdData,start= model_start, end = model_end, mean_value=nb
 val_nbd1 = datasplit(nbdData,start= model_start, end = val1_end, mean_value=nbd_mean)
 val_nbd2 = datasplit(nbdData,start= model_start, end = val2_end, mean_value=nbd_mean)
 
-w_t2 = my_filter(NBD_A, NBD_C, nbdData)
+#w_t21 = my_filter(NBD_A, NBD_C, nbdData)
+w_t2 = my_filter(NBD_A, NBD_C, nbd_model) ## Should this be the enitre data or just the model data?? This is white!!
 eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
+print(len(w_t2))
+print(len(eps_t2))
+n_drop = len(B11) - 1                  # 62
+print(n_drop)
+w_t2_al = w_t2[n_drop:]                # now length 1026, same as eps_t2
 
-cross_corr_plot(w_t=w_t2, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 
-B_init = np.array([1]+4*[0]) #s = 4
-A2_init = np.array([1,0,0]) #r=2
+
+cross_corr_plot(w_t=w_t2_al, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+#cross_corr_plot(w_t=w_t21, eps_t=eps_t2, max_lag=400, dataname1="wt_21", dataname2="eps_t2")
+
+B_init = np.array(10*[0]+[1]+9*[0]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
+#B_init = np.array(83*[0]+[1]+4*[0]) #s = 4
+A2_init = np.array([1]) #r=2
 
 C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1])
 
-B_free  = np.array([True, True, True, True, True])
-A2_free = np.array([False,True,True])          
+#B_free  = np.array(83*[False]+[True, True, True, True, True])
+B_free  = np.array(10*[False]+[True]+9*[True])
+A2_free = np.array([False])          
 C1_free = np.array([False])                
 A1_free = np.array([False]) # AR(1) based on pacf
 

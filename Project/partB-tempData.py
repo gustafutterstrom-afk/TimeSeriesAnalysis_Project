@@ -165,9 +165,10 @@ res_check_white(res)"""
 
 plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF, we have a unit root?
 print(f'N/4={len(train_trimmed_wf)//4}')
-d_wf = my_filter(np.array([1]+364*[0]+[-1]), [1], train_trimmed_wf)   # y(t) - y(t-1) [1]+364*[0]+[-1]
+#d_wf = my_filter(np.array([1]+364*[0]+[-1]), [1], train_trimmed_wf)   # y(t) - y(t-1) [1]+364*[0]+[-1]
+d_wf = train_trimmed_wf
 
-n_lost = len(train_trimmed_wf) - len(d_wf)          
+n_lost = 0#len(train_trimmed_wf) - len(d_wf)          
 plot_data(d_wf, title="Differenced training data", t=dates[model_start+n_lost:model_end])
 
 print(" Mean of the diff.data")
@@ -185,7 +186,14 @@ A_free[0] = 1
 ### För års diff - som ger bättre resultat
 A_free = np.zeros(2)
 A_free[0] = 1
-A_free[1] = 1#
+A_free[1] = 1
+
+A_free=np.array([1.0, *np.zeros(364), -1, 1])
+A_free[0] = 1
+A_free[1] = 1
+A_free[3] = 1
+A_free[365] = 1
+A_free[366] = 1
 ####
 
 # Dessa kommer från differeinering med 1,-1
@@ -199,8 +207,9 @@ A_free[1] = 1#
 ### För differentigering med 365
 C_free = np.zeros(367)
 C_free[0] = 1
+C_free[3] = 1
 C_free[365] = 1
-C_free[366] = 1
+C_free[366] = 0
 ########
 
 
@@ -228,7 +237,8 @@ plt.show()
 
 ### =======Prediction==================####
 
-A_star = np.convolve(model.A,[1]+364*[0]+[-1] )# [1]+364*[0]+[-1]
+#A_star = np.convolve(model.A,[1]+364*[0]+[-1] )# [1]+364*[0]+[-1]
+A_star = model.A
 
 def predict(data,A,C,k, cut = True):
     Fk,Gk = polydiv(C,A,k)
@@ -378,7 +388,7 @@ evalute(val_wf1, val1_start, val1_end)
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "temperature_model.npz"),
-    A=A_star,
+    A_star=A_star,
     C=model.C,
     mean=float(mean),
 )
@@ -387,9 +397,6 @@ def print_np(name, p):
     vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
     print(f"{name} = np.array([{vals}])")
 
-print_np("A_star", A_star)
-print_np("C", model.C)
-print("MEAN", mean)
 
 """
 

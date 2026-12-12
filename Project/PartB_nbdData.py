@@ -11,7 +11,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from scipy.stats import skew
 
-PLOT = True  # True to show plots, False to hide them
+PLOT = False  # True to show plots, False to hide them
 
 import matplotlib
 

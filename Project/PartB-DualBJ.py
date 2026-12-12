@@ -60,7 +60,7 @@ val2_end = 2000
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 
 with np.load(TEMP_MODEL_PATH) as fitted:
-    TEMP_A = np.asarray(fitted["A"], dtype=float).ravel()
+    TEMP_A = np.asarray(fitted["A_star"], dtype=float).ravel()
     TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
 
 NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
@@ -116,8 +116,6 @@ w_t2 = my_filter(NBD_A, NBD_C, nbdData)
 eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
 
 cross_corr_plot(w_t=w_t2, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
-
-
 
 
 x_multi = np.column_stack([tempData[:val1_start], nbdData[:val1_start]])
