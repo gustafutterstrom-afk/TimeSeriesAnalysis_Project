@@ -106,7 +106,8 @@ print("means", test_mean1, test_mean)
 #w_t1= w_t1- test_mean
 
 ############ Model order approximation BJ poly ###############
-cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2="eps") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2="eps") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+##Below, we shouldn't reuse epst and wt
 
 
 B_init = np.array([1]+[0]*62)
@@ -139,13 +140,14 @@ model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1
 
 etilde = model_ba2.resid #samma som etilde i labben, kollade igår
 #e = my_filter(model_ba2.C,model_ba2.D, etilde)
-acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
+# Acfnpacf later
+"""acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
 print ("acf")
 check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
 check_if_normal(pacf_e[1:], which_test='J')
 #print(len(etilde), len(w_t1)) 
-whiteness_test(etilde, alpha=0.05)
+whiteness_test(etilde, alpha=0.05)"""
 
 
 #roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
@@ -161,6 +163,8 @@ np.savez(
     A11=model_ba2.D
     
 )
+
+### Freeze these model coeffs and use this as the input for the next model when making a second PEM with x2 and etilde1
 
 
 ###########################

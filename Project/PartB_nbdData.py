@@ -11,7 +11,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from scipy.stats import skew
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -73,14 +73,35 @@ print(len(tempData))
 print(len(waterflowData))
 print(f"Data shape: {nbdData.shape}")"""
 
+import numpy as np
+
+def rain_to_snowmelt(temp, rain, melt_factor=2.0, initial_snow=0.0):
+    """Return daily liquid input and the snow reserve at the end of each day."""
+    liquid = np.zeros(len(temp))
+    reserve = np.zeros(len(temp))
+    snow = initial_snow
+
+    for day, (degrees, amount) in enumerate(zip(temp, rain, strict=True)):
+        if degrees < 0:
+            snow += amount
+        else:
+            melt = min(snow, melt_factor * degrees)
+            snow -= melt
+            liquid[day] = amount + melt
+
+        reserve[day] = snow
+
+    return liquid, reserve
 
 # ==========Plot the data=======
-def plot_data(data, title="", xlable="", ylable="", t=None):
+def plot_data(data,data2=None,title="", xlable="", ylable="", t=None):
     """Plot data against dates. Pass t (a slice of `dates`) when plotting a subset."""
     if t is None:
         t = dates[:len(data)]
     plt.figure(figsize=(12, 4))
-    plt.plot(t, data)
+    plt.plot(t, data, label="Rain")
+    if data2 is not None:
+        plt.plot(t, data2, label="Liquid")
     ax = plt.gca()
     ax.xaxis.set_major_locator(mdates.YearLocator())
     ax.xaxis.set_major_formatter(mdates.DateFormatter('%Y'))
@@ -90,6 +111,7 @@ def plot_data(data, title="", xlable="", ylable="", t=None):
     plt.ylabel(ylable)
     plt.grid(True)
     plt.tight_layout()
+    plt.legend()
     plt.show()
     plt.close()
 
@@ -98,7 +120,6 @@ def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na=len(A)-1
     return e_hat[na:]
-
 
 #========== Only if varance increase or normplot is skew. 
 
@@ -126,6 +147,12 @@ total_precipitation = df["precipitation"].sum()
 print("Total precipitation:", total_precipitation, "mm")
 annual_precipitation = df["precipitation"].resample("YE").sum()
 print(annual_precipitation)
+
+
+
+plot_data(tempData, title=" TempData")
+liquid, _ = rain_to_snowmelt(temp=tempData, rain= nbdData_wminus) 
+plot_data(data=nbdData_wminus, data2=liquid, title="Liquid")
 
 """# Find consecutive runs of missing values
 d = np.diff(np.concatenate(([0], missing.astype(int), [0])))
