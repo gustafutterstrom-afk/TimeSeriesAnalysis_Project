@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = True  # True to show plots, False to hide them
+PLOT = False  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -137,7 +137,8 @@ np.savez(
     B11=model_ba2.B,
     A21=model_ba2.F,
     C11=model_ba2.C,
-    A11=model_ba2.D
+    A11=model_ba2.D, 
+    model = model_ba2
     
 )
 

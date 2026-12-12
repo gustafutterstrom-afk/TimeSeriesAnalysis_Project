@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = True  # True to show plots, False to hide them
+PLOT = False  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -97,8 +97,7 @@ whiteness_test(w_t1)
 
 test_mean1, test_mean = np.mean(eps_t), np.mean(w_t1)
 print("means", test_mean1, test_mean)
-#eps_t= eps_t-test_mean1
-#w_t1= w_t1- test_mean
+eps_t = eps_t - eps_t.mean(); w_t1 = w_t1 - w_t1.mean()
 
 ############ Model order approximation BJ poly ###############
 cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2="eps") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
@@ -159,7 +158,8 @@ np.savez(
     B11=model_ba2.B,
     A21=model_ba2.F,
     C11=model_ba2.C,
-    A11=model_ba2.D
+    A11=model_ba2.D, 
+    model = model_ba2
     
 )
 
