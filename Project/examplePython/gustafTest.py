@@ -70,10 +70,83 @@ def predict_variable(data, k, A, C, log_flag=True):
     return float(prediction)
 
 
+
 def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na = len(A) - 1
     return e_hat[na:]
+
+
+def KalmanARMA(y, A, C, k):
+
+    N = len(y)
+
+    KA = A
+    KC = C
+
+    eP = y
+
+    lagA = np.flatnonzero(KA[1:] != 0) + 1
+    lagC = np.flatnonzero(KC[1:] != 0) + 1
+
+    noPar = len(lagA) + len(lagC)
+    theta0 = np.r_[KA[lagA], KC[lagC]]
+    trueParams = theta0.copy()
+
+    xt = np.zeros((noPar, N))
+    xt[:, 0] = theta0
+
+    A = np.eye(noPar)
+    Rw = np.std(eP)
+    Re = 1e-6 * np.eye(noPar)
+    Rx_t1 = 1e-4 * np.eye(noPar)
+
+    h_et = np.zeros(N)
+    yhat = np.zeros(N)
+
+    startInd = max(lagA.max(initial=0),
+                   lagC.max(initial=0)) + 1
+
+    for t in range(startInd, N):
+
+        x_t1 = A @ xt[:, t-1]
+
+        C = np.r_[
+            -y[t-lagA],
+            h_et[t-lagC]
+        ]
+
+        yhat[t] = C @ x_t1
+
+        Ry = C @ Rx_t1 @ C.T + Rw
+        Kt = Rx_t1 @ C.T / Ry
+
+        h_et[t] = y[t] - yhat[t]
+
+        xt[:, t] = x_t1 + Kt * h_et[t]
+
+        Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
+        Rx_t1 = A @ Rx_t @ A.T + Re
+
+    #########################
+
+    y_work = np.r_[y, np.zeros(k)]
+    e_work = np.r_[h_et, np.zeros(k)]
+
+    for k0 in range(1, k + 1):
+
+        s = N - 1 + k0
+
+        Ck = np.r_[
+            -y_work[s-lagA],
+            e_work[s-lagC]
+        ]
+
+        y_work[s] = Ck @ xt[:, N-1]
+
+    yhatk = y_work[N + k - 1]
+
+    return yhatk
 
 
 def solutionA(p):
@@ -164,12 +237,29 @@ def solutionB(p):
             signal.lfilter(Gy, KC, y_wf))
 
 
+
     return [yhatk[-1]+BJmodel["y_mean"], xhatk1[-1]+mean_temp, xhatk2[-1]]
 
 state = {'days': 0}  # variables kept between days (calls
 
 def solutionC(p):
-    for d in range(state['days'], len(p['waterflow'])):  # only the days that are new since the last call
-        state['x'] = [p['waterflow'][d], p['temp'][d], p['nbd'][d]]  # e.g. a Kalman filter update
-    state['days'] = len(p['waterflow'])
-    return state['x']
+    # Temperature data
+    y_temp = np.asarray(p["temp"], dtype=float).ravel()
+    y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
+    y_nbd = y_nbd.copy()
+    y_nbd[y_nbd == -1] = 0
+    mean_temp = 7.5349459305634605
+    y_temp = y_temp - mean_temp
+
+    k = int(p["k"])
+    A_nbd = np.array([1.000000, -1.149465, 0.151007])
+    C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
+    A_Temp = np.array([1.0, -0.75874529, 0, -0.08826566, *np.zeros(361), -0.42230147, 0.2631629])
+    C_Temp = np.array([1.0, 0, 0, -0.11223741,*np.zeros(361), -0.38573186, 0.0 ])
+
+    # Kalman ARMA temperature prediction
+    predicted_temp = KalmanARMA( y_temp, A_Temp, C_Temp, k )
+    predicted_nbd = KalmanARMA( y_nbd, A_nbd, C_nbd, k )
+    predicted_temp += mean_temp
+
+    return [1,predicted_temp,predicted_nbd]
