@@ -99,7 +99,7 @@ waterflowData= np.log(waterflowData)
 
 
 ##===== Data-split=============
-model_start = 365 # 365
+model_start = 0 # 365
 model_end = 1820
 val1_start = 1820
 val1_end = 1880
@@ -122,6 +122,7 @@ plotACFnPACF(train_trimmed_wf)
 # ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
 # The mean comes from the training part only and is used for ALL sets,  
 mean = np.mean(waterflowData[model_start:model_end])
+print(mean)
 mean = 0
 train_trimmed_wf = datasplit(start= model_start, end = model_end, mean_value=mean)
 val_wf1 = datasplit(start= model_start, end = val1_end, mean_value=mean)

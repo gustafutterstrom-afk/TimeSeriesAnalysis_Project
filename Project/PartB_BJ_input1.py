@@ -50,7 +50,7 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 365 # 365
+model_start = 0 # 365
 model_end = 1820-365
 val1_start = 1820-365
 val1_end = 1880
@@ -66,6 +66,7 @@ with np.load(TEMP_MODEL_PATH) as fitted:
 #Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
 
+waterflowData= np.log(waterflowData)
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
 ################## Cross-correlation####################
@@ -89,27 +90,25 @@ waterflow_model = waterflow_model[len(np.array([1]+364*[0]+[-1]))-1:]"""
 
 #print(f"Length of waterflow_model: {len(waterflow_model)}, Length of temp_model: {len(temp_model)}")
 
-
 ############# Data filtration ##############
-eps_t = my_filter(TEMP_A, TEMP_C, waterflow_model)
-w_t1 = my_filter(TEMP_A, TEMP_C, temp_model)
+eps_t = signal.lfilter(TEMP_A, TEMP_C, waterflow_model)
+w_t1 = signal.lfilter(TEMP_A, TEMP_C, temp_model)
+eps_t = eps_t[len(TEMP_A):]                  # Remove some more samples given the ringing (this is much more than needed).
+w_t1 = w_t1[len(TEMP_A):]
 whiteness_test(w_t1)
 
 test_mean1, test_mean = np.mean(eps_t), np.mean(w_t1)
 print("means", test_mean1, test_mean)
-eps_t = eps_t - eps_t.mean(); w_t1 = w_t1 - w_t1.mean()
+#eps_t = eps_t - eps_t.mean(); w_t1 = w_t1 - w_t1.mean()
 
 ############ Model order approximation BJ poly ###############
-cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=300, dataname1="wt_1", dataname2="eps") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=400, dataname1="wt_1", dataname2="eps") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 ##Below, we shouldn't reuse epst and wt
 
 
-#B_init = np.array([1]+[0]*62)
-B_init = np.array([0]*5+[1,1])
-A2_init = np.array([1,0,0]) #r=2
-
-#C1_init = np.array([1,1,1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
-#A1_init = np.array([1,1,1,1,1])
+B_init = np.array([0]*5+[1]+[0]*33)
+#B_init = np.array([0]*5+[1,1])
+A2_init = np.array([1,0]) #r=2
 
 C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1])
@@ -121,11 +120,19 @@ B_free[5] = True
 B_free[39] = False
 B_free[62] = True"""
 
-B_free = np.array([True,True,True, True, True])
-A21_free = np.array([False,True,True])   
+#B_free = np.array([False]*5+[True]*34)
+B_free = np.array([False]*39)
+B_free[5] = True
+B_free[20] = True
+#B_free[22] = True
+#B_free[29] = True
+#B_free[35] = True
+#B_free[37] = True
+B_free[38] = True
+A21_free = np.array([False, True])   
 
-B_free = np.array([False,False,False, False, False, True, True])
-A21_free = np.array([True, True, True])   
+#B_free = np.array([False,False,False, False, False, True])
+#A21_free = np.array([True])   
 #C1_free = np.array([False, True, True])                
 #A1_free = np.array([False, True, True, True, True]) # AR(1) based on pacf
 
@@ -139,17 +146,17 @@ model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1
 etilde = model_ba2.resid #samma som etilde i labben, kollade igår
 #e = my_filter(model_ba2.C,model_ba2.D, etilde)
 # Acfnpacf later
-"""acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
+acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
 print ("acf")
 check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
 check_if_normal(pacf_e[1:], which_test='J')
 #print(len(etilde), len(w_t1)) 
-whiteness_test(etilde, alpha=0.05)"""
+whiteness_test(etilde, alpha=0.05)
 
 
 #roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
-cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=300, dataname1="x", dataname2="etilde")
+cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=400, dataname1="x", dataname2="etilde")
 
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -205,8 +212,8 @@ Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
 yhatk = signal.lfilter(Fhh, [1], pred_xk) + signal.lfilter(Ghh, KC, val_temp1) + signal.lfilter(Gy, KC, val_wf1)
 
 plt.figure(figsize=(12, 6))
-plt.plot(val_wf1+waterflow_mean, label='Output signal')
-plt.plot(yhatk+waterflow_mean, label='Predicted output')
+plt.plot(np.exp(val_wf1+waterflow_mean), label='Output signal')
+plt.plot(np.exp(yhatk+waterflow_mean), label='Predicted output')
 plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=2, label='Prediction starts')
 plt.legend()
 plt.title(f'Predicted output signal, y_{{t+{k}|t}}')

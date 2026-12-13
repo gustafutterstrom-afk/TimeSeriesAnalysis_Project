@@ -1,4 +1,3 @@
-
 import numpy as np
 from scipy import signal
 from scipy.signal import lfilter
@@ -47,14 +46,10 @@ def polydiv(C, A, k):
     F,G = signal.deconvolve(np.convolve(v,C),A)
     return F,G
 
-def predict_variable(data, k, A, C, log_flag=True):
+def predict_A(data, k, A, C):
 
-
-    # Transform data if log_flag is True
-    if log_flag:
-        y_model = np.log(data)
-    else:
-        y_model = data
+    y_model = np.log(data)
+    y_model = y_model - 2.810683746044696
 
     Fk, Gk = polydiv(C, A, k)
 
@@ -63,10 +58,8 @@ def predict_variable(data, k, A, C, log_flag=True):
     yhat_k = signal.lfilter(Gk, C, y_extended)
 
     # Transform prediction back if necessary
-    if log_flag:
-        prediction = np.exp(yhat_k[-1])
-    else:
-        prediction = yhat_k[-1]
+    prediction = np.exp(yhat_k[-1]+ 2.810683746044696)
+
 
     return float(prediction)
 
@@ -75,126 +68,176 @@ def my_filter(A, C, y):
     na = len(A) - 1
     return e_hat[na:]
 
-def _resume(cache, history, theta0, P0):
-    n = len(history[0])
-    done = cache.get("done", 0)
+def KalmanARMA(y, A, C, k):
 
-    # A shorter or different history starts a fresh filter.
-    if done and any(
-        not np.array_equal(now[:done], old)
-        for now, old in zip(history, cache["history"])
-    ):
-        cache.clear()
-        done = 0
+    N = len(y)
 
-    errors = np.zeros(n)
-    if done:
-        errors[:done] = cache["errors"]
+    KA = A
+    KC = C
 
-    theta = cache.get("theta", theta0).copy()
-    P = cache.get("P", P0).copy()
-    return done, theta, P, errors
+    eP = y
 
+    lagA = np.flatnonzero(KA[1:] != 0) + 1
+    lagC = np.flatnonzero(KC[1:] != 0) + 1
 
-def _save(cache, history, theta, P, errors):
-    cache.update(
-        done=len(history[0]),
-        history=tuple(np.array(series, copy=True) for series in history),
-        theta=theta,
-        P=P,
-        errors=errors,
-    )
+    noPar = len(lagA) + len(lagC)
+    theta0 = np.r_[KA[lagA], KC[lagC]]
 
+    xt = np.zeros((noPar, N))
 
-def KalmanARMA(y, A, C, k, *, Rw, cache):
-    n = len(y)
-    lagA = np.flatnonzero(A[1:]) + 1
-    lagC = np.flatnonzero(C[1:]) + 1
-    theta0 = np.r_[A[lagA], C[lagC]]
-    identity = np.eye(len(theta0))
-    Re = 1e-9 * identity
-    start = 1 + max(lagA.max(initial=0), lagC.max(initial=0))
+    A = np.eye(noPar)
+    Rw = np.std(eP)
+    Re = 1e-9 * np.eye(noPar)
+    Rx_t1 = 1e-4 * np.eye(noPar)
 
-    history = (y,)
-    done, theta, P, h_et = _resume(cache, history, theta0, 1e-4 * identity)
+    h_et = np.zeros(N)
+    yhat = np.zeros(N)
 
-    for t in range(max(done, start), n):
-        Ct = np.concatenate((-y[t - lagA], h_et[t - lagC]))
-        h_et[t] = y[t] - Ct @ theta
-        PC = P @ Ct
-        Ry = Ct @ PC + Rw
-        Kt = PC / Ry
-        theta += Kt * h_et[t]
-        P = P - Ry * np.outer(Kt, Kt) + Re
+    startInd = max(lagA.max(initial=0),
+                   lagC.max(initial=0)) + 1
+    xt[:, :startInd] = theta0[:,None]
 
-    _save(cache, history, theta, P, h_et)
+    for t in range(startInd, N):
 
-    pad = start - 1
-    y_work = np.r_[np.zeros(pad), y, np.zeros(k)]
-    e_work = np.r_[np.zeros(pad), h_et, np.zeros(k)]
-    for s in range(pad + n, pad + n + k):
-        Ck = np.concatenate((-y_work[s - lagA], e_work[s - lagC]))
-        y_work[s] = Ck @ theta
+        x_t1 = xt[:, t-1]
 
-    return y_work[-k:]
+        C = np.concatenate((-y[t - lagA], h_et[t - lagC]))
 
+        yhat[t] = C @ x_t1
+
+        Ry = C @ Rx_t1 @ C.T + Rw
+        Kt = Rx_t1 @ C.T / Ry
+
+        h_et[t] = y[t] - yhat[t]
+
+        xt[:, t] = x_t1 + Kt * h_et[t]
+
+        Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
+        Rx_t1 = Rx_t + Re
+
+    #########################
+
+    y_work = np.r_[y, np.zeros(k)]
+    e_work = np.r_[h_et, np.zeros(k)]
+
+    for k0 in range(1, k + 1):
+
+        s = N - 1 + k0
+
+        Ck = np.r_[
+            -y_work[s-lagA],
+            e_work[s-lagC]
+        ]
+
+        y_work[s] = Ck @ xt[:, N-1]
+
+    yhatk = y_work[N + k - 1]
+
+    #return yhatk
+    return y_work[N:N + k]
 
 def KalmanBJ(
-    y, KA, KB, KD, KC, k, *, Rw, inputs, cache,
-    drift=1e-6, initial_variance=1e-4,
+    y, KA, KB, KD, KC, k, *,
+    Rw, inputs, drift=1e-6, initial_variance=1e-4, cache=None,
 ):
-    n = len(y)
+    """Update the dual-input BJ model and forecast the next k days."""
     (_, x1, x1_future), (_, x2, x2_future) = inputs
-    if any(
-        np.shape(history) != (n,) or np.shape(future) != (k,)
-        for _, history, future in inputs
-    ):
-        raise ValueError("Each BJ input needs n observations and k forecasts")
-
-    lagA = np.flatnonzero(KA[1:]) + 1
-    lagB = np.flatnonzero(KB)
-    lagD = np.flatnonzero(KD)
-    lagC = np.flatnonzero(KC[1:]) + 1
-    pad = max(lags.max(initial=0) for lags in (lagA, lagB, lagD, lagC))
-
-    theta0 = np.zeros(len(lagA) + len(lagB) + len(lagD) + len(lagC))
-    identity = np.eye(len(theta0))
-    Re = drift * identity
-
+    y, x1, x2 = map(np.asarray, (y, x1, x2))
+    x1_future, x2_future = map(np.asarray, (x1_future, x2_future))
+    N = y.size
     history = (y, x1, x2)
-    done, theta, P, h_et = _resume(
-        cache, history, theta0, initial_variance * identity + Re
-    )
 
-    prehistory = np.zeros(pad)
-    y_work = np.r_[prehistory, y, np.zeros(k)]
+    if any(series.shape != (N,) for series in history) or any(
+        future.shape != (k,) for future in (x1_future, x2_future)
+    ):
+        raise ValueError("Both inputs need N observations and k forecasts")
+
+    # Use the same lags and coefficient order as PartC_dual.py.
+    KA, KB, KD, KC = map(np.asarray, (KA, KB, KD, KC))
+    lagA = np.flatnonzero(KA[1:] != 0) + 1
+    lagB = np.flatnonzero(KB != 0)
+    lagC = np.flatnonzero(KC[1:] != 0) + 1
+    lagD = np.flatnonzero(KD != 0)
+
+    max_lag = max(lags.max(initial=0) for lags in (lagA, lagB, lagC, lagD))
+    startInd = max_lag + 1
+    theta0 = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
+    theta = theta0.copy()
+    A = np.eye(len(theta0))
+    Re = drift * A
+    Rx_t1 = initial_variance * A
+    h_et = np.zeros(N)
+
+    # Resume when the settings and the previously processed data match.
+    settings = (
+        Rw, drift, initial_variance, startInd,
+        tuple(KA), tuple(KB), tuple(KD), tuple(KC),
+    )
+    done = 0 if cache is None else cache.get("done", 0)
+
+    if (
+        0 < done <= N
+        and cache.get("settings") == settings
+        and all(
+            np.array_equal(series[:done], previous)
+            for series, previous in zip(history, cache["history"])
+        )
+    ):
+        theta = cache["theta"].copy()
+        Rx_t1 = cache["Rx_t1"].copy()
+        h_et[:done] = cache["errors"]
+    else:
+        done = 0
+
+    # Process newly observed days with the PartC_dual.py update.
+    for t in range(max(startInd, done), N):
+        x_t1 = A @ theta
+        C = np.r_[
+            -y[t - lagA],
+            x1[t - lagB],
+            x2[t - lagD],
+            h_et[t - lagC],
+        ]
+
+        yhat_t = C @ x_t1
+        Ry = C @ Rx_t1 @ C.T + Rw
+        Kt = Rx_t1 @ C.T / Ry
+        h_et[t] = y[t] - yhat_t
+        theta = x_t1 + Kt * h_et[t]
+
+        Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
+        Rx_t1 = A @ Rx_t @ A.T + Re
+
+    if cache is not None:
+        cache.update(
+            done=N,
+            settings=settings,
+            history=tuple(series.copy() for series in history),
+            theta=theta,
+            Rx_t1=Rx_t1,
+            errors=h_et,
+        )
+
+    # Pad the prehistory only when the observed history is short.
+    prehistory = np.zeros(max(0, max_lag - N))
+    future_zeros = np.zeros(k)
+    y_work = np.r_[prehistory, y, future_zeros]
     x1_work = np.r_[prehistory, x1, x1_future]
     x2_work = np.r_[prehistory, x2, x2_future]
-    e_work = np.r_[prehistory, h_et, np.zeros(k)]
+    e_work = np.r_[prehistory, h_et, future_zeros]
+    t = len(prehistory) + N - 1
 
-    def row(s):
-        return np.concatenate((
-            -y_work[s - lagA], x1_work[s - lagB],
-            x2_work[s - lagD], e_work[s - lagC],
-        ))
+    for k0 in range(1, k + 1):
+        s = t + k0
+        Ck = np.r_[
+            -y_work[s - lagA],
+            x1_work[s - lagB],
+            x2_work[s - lagD],
+            e_work[s - lagC],
+        ]
+        y_work[s] = Ck @ theta
 
-    for t in range(done, n):
-        s = pad + t
-        Ct = row(s)
-        e_work[s] = y_work[s] - Ct @ theta
-        if t >= pad:
-            PC = P @ Ct
-            Ry = Ct @ PC + Rw
-            Kt = PC / Ry
-            theta += Kt * e_work[s]
-            P = P - Ry * np.outer(Kt, Kt) + Re
-
-    _save(cache, history, theta, P, e_work[pad:pad + n].copy())
-
-    for s in range(pad + n, pad + n + k):
-        y_work[s] = row(s) @ theta
-
-    return y_work[-k:]
+    return y_work[t + 1:]
 
 
 def solutionA(p):
@@ -210,23 +253,22 @@ def solutionA(p):
 
 
 BJmodel = {
-'B1': [0.0, 0.0, 0.0, 0.0, 0.0, -0.06505851082156133, 0.010127487702583158],
-'B2': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018628717161149416, 0.004349147831044483, 0.012068385320555035, 0.04706511688155329, 0.03894722788822565, 0.021790241119385857, 0.0247801548483352, 0.028166100515856298, 0.019442817444304, 0.017846983425573018],
-'F1': [1.0, -0.30100659029891286, -0.6667805248684621],
-'F2': [1.0],
-'C': [1.0, 0.0, 0.0, 0.0, 0.0, 0.1971717889565638],
-'D': [1.0, -0.9839480053611134],
-'y_mean': 20.395871559633026,
-'x1_mean': 7.592935779816513,
-'x2_mean': 0.0,
+    'B1': [0.0, 0.0, 0.0, 0.0, 0.0, -0.0006922632512534465, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.001481437889044187, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.0012329922112706685],
+    'B2': [0.0, 0.0, 0.0, 0.0, 0.0048169375539231845, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.36422039122947e-05],
+    'F1': [1.0, -0.9614206300228911],
+    'F2': [1.0, -0.9755585355652513],
+    'C': [1.0, 0.0, -0.13811290232249784],
+    'D': [1.0, -0.9905275108251059, -0.00010807591855806072],
+    'y_mean': 2.9047501919883376,
+    'x1_mean': 7.327560137457044,
+    'x2_mean': 0.0,
 }
 
 def solutionB(p):
-
-
     y_temp = np.asarray(p["temp"], dtype=float).ravel()
     y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
     y_wf = np.asarray(p["waterflow"], dtype=float).ravel()
+    y_wf = np.log(y_wf)
     y_nbd = y_nbd.copy()
     y_nbd[y_nbd == -1] = 0
     k = int(p["k"])
@@ -234,7 +276,7 @@ def solutionB(p):
 
     #C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
     #A_temp = np.array([1.0, -0.7286393746528835])
-    mean_temp = 7.5349459305634605
+    mean_temp = BJmodel['x1_mean']
     y_temp = y_temp-mean_temp
     #D365 = np.array([1.0, *np.zeros(364), -1.0])
     #A_star = np.convolve(A_temp, D365)
@@ -283,9 +325,9 @@ def solutionB(p):
             signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, y_nbd) +
             signal.lfilter(Gy, KC, y_wf))
 
-    return [yhatk[-1]+BJmodel["y_mean"], xhatk1[-1]+mean_temp, xhatk2[-1]]
+    return [np.exp(yhatk[-1]+BJmodel["y_mean"]), xhatk1[-1]+mean_temp, xhatk2[-1]]
 
-state = {"temp": {}, "nbd": {}, "flow": {}}  # One cache per signal.
+state = {"flow": {}}  # Keep the water-flow Kalman state between calls.
 
 def solutionC(p):
 
@@ -293,14 +335,13 @@ def solutionC(p):
     y_temp = np.asarray(p["temp"], dtype=float).ravel()
     y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
     flow = np.asarray(p["waterflow"], dtype=float).ravel()
+    flow = np.log(flow)
+    mean_waterflow = BJmodel['y_mean']
     y_nbd = y_nbd.copy()
     y_nbd[y_nbd == -1] = 0
-    mean_temp = 7.5349459305634605
+    mean_temp = 7.327560137457044 #BJmodel['x1_mean']
     y_temp = y_temp - mean_temp
-    Rw = np.std(flow)
-    Rw_1 = np.std(y_temp)
-    Rw_2 = np.std(y_nbd)
-
+    flow = flow - mean_waterflow
 
     k = int(p["k"])
     A_nbd = np.array([1.000000, -1.149465, 0.151007])
@@ -308,14 +349,9 @@ def solutionC(p):
     A_Temp = np.array([1.0, -0.75874529, 0, -0.08826566, *np.zeros(361), -0.42230147, 0.2631629])
     C_Temp = np.array([1.0, 0, 0, -0.11223741,*np.zeros(361), -0.38573186, 0.0 ])
 
-    # Fixed training innovation variances let the filter resume across calls.
-    predicted_temp = KalmanARMA(
-        y_temp, A_Temp, C_Temp, k, Rw=Rw_1, cache=state["temp"]
-    ) + mean_temp
-    predicted_nbd = KalmanARMA(
-        y_nbd, A_nbd, C_nbd, k, Rw=Rw_2, cache=state["nbd"]
-    )
-
+    # Kalman ARMA temperature prediction
+    predicted_temp = KalmanARMA( y_temp, A_Temp, C_Temp, k )
+    predicted_nbd = KalmanARMA( y_nbd, A_nbd, C_nbd, k )
 
     B1, B2, F1, F2, C, D = (
         BJmodel[name] for name in ("B1", "B2", "F1", "F2", "C", "D")
@@ -326,15 +362,19 @@ def solutionC(p):
     KD = np.convolve(np.convolve(D, B2), F1)
     KC = np.convolve(np.convolve(F1, F2), C)
 
-    mu_y = BJmodel["y_mean"]
     mu_1 = BJmodel["x1_mean"]
     mu_2 = BJmodel["x2_mean"]
 
     flow_path = KalmanBJ(
-        flow - mu_y, KA, KB, KD, KC, k, Rw=Rw, drift=1e-7, cache=state["flow"],
-        inputs=(
-            (KB, y_temp + mean_temp - mu_1, predicted_temp - mu_1),
-            (KD, y_nbd - mu_2, predicted_nbd - mu_2),
-        ),
+    flow, KA, KB, KD, KC, k,
+    Rw=0.00957,
+    initial_variance=1e-12,
+    drift=1e-16,
+    inputs=(
+        (KB, y_temp, predicted_temp),
+        (KD, y_nbd - mu_2, predicted_nbd - mu_2),
+    ),
+    cache=state["flow"],
     )
-    return [float(flow_path[-1] + mu_y), float(predicted_temp[-1]), float(predicted_nbd[-1])]
+    #return [float(flow_path[-1] + mu_y),predicted_temp,predicted_nbd]
+    return [np.exp(float(flow_path[-1] + mean_waterflow)), float(predicted_temp[-1]+ mu_1), float(predicted_nbd[-1])]

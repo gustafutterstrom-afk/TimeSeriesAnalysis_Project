@@ -50,7 +50,7 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 365 # 365
+model_start = 0 # 365
 model_end = 1820-365
 val1_start = 1820-365
 val1_end = 1880
@@ -77,6 +77,7 @@ with np.load(poly_path_temp_model) as fitted:
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
 nbdData = nbdData.copy()
 nbdData[nbdData == -1] = 0
+waterflowData = np.log(waterflowData)
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
 
@@ -97,29 +98,30 @@ val_nbd1 = datasplit(nbdData,start= model_start, end = val1_end, mean_value=nbd_
 val_nbd2 = datasplit(nbdData,start= model_start, end = val2_end, mean_value=nbd_mean)
 
 #w_t21 = my_filter(NBD_A, NBD_C, nbdData)
-w_t2 = my_filter(NBD_A, NBD_C, nbd_model) ## Should this be the enitre data or just the model data?? This is white!!
-eps_t2 = my_filter(NBD_A, NBD_C, etilde1)
-print(len(w_t2))
-print(len(eps_t2))
+w_t2 = signal.lfilter(NBD_A, NBD_C, nbd_model) ## Should this be the enitre data or just the model data?? This is white!!
+eps_t2 = signal.lfilter(NBD_A, NBD_C, etilde1)
 n_drop = len(B11) - 1                  # 62
 print(n_drop)
-w_t2_al = w_t2[n_drop:]                # now length 1026, same as eps_t2
+w_t2_al = w_t2[-len(eps_t2):]                # now length 1026, same as eps_t2
+"""print(len(w_t2_al))
+print(len(eps_t2))"""
+whiteness_test(w_t2_al)
 
 
 
 cross_corr_plot(w_t=w_t2_al, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 #cross_corr_plot(w_t=w_t21, eps_t=eps_t2, max_lag=400, dataname1="wt_21", dataname2="eps_t2")
 
-B_init = np.array(10*[0]+[1]+9*[0]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
+B_init = np.array(4*[0]+[1]+17*[0]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
 #B_init = np.array(83*[0]+[1]+4*[0]) #s = 4
-A2_init = np.array([1]) #r=2
+A2_init = np.array([1,0]) #r=1
 
 C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1])
 
 #B_free  = np.array(83*[False]+[True, True, True, True, True])
-B_free  = np.array(10*[False]+[True]+9*[True])
-A2_free = np.array([False])          
+B_free  = np.array(4*[False]+[True]+16*[False]+[True])
+A2_free = np.array([False, True])          
 C1_free = np.array([False])                
 A1_free = np.array([False]) # AR(1) based on pacf
 

@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -50,7 +50,7 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 365 # 365
+model_start = 0 # 365
 model_end = 1820-365
 val1_start = 1820-365
 val1_end = 1880
@@ -80,13 +80,13 @@ with np.load(poly_path_temp_model2) as fitted:
     B12 = np.asarray(fitted["B11"], dtype=float).ravel()
     A22 = np.asarray(fitted["A21"], dtype=float).ravel()
     etilde2 = np.asarray(fitted["errortilde"], dtype=float).ravel()
-print(TEMP_A, len(TEMP_A))
-print(TEMP_C, len(TEMP_C))
+
 
 #Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
 nbdData = nbdData.copy()
 nbdData[nbdData == -1] = 0
+waterflowData = np.log(waterflowData)
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
 
@@ -116,8 +116,8 @@ B_free2 = (np.asarray(B12) != 0).tolist()
 A2 = [A21, A22] # r=2
 A_free21=(np.asarray(A21) != 0).tolist()
 A_free22=(np.asarray(A22) != 0).tolist()
-A1 = [1,1]
-C1 = [1,0,0,0,0,1]
+A1 = [1,1,1]
+C1 = [1, 0,1]
 
 x_multi = np.column_stack([temp_model, nbd_model])
 
@@ -125,8 +125,8 @@ model = MultiInputPEM(y=waterflow_model, x=x_multi, A=1, B=B, F=A2, C=C1, D=A1, 
 model.set_free_params(
     B_free=[B_free1,B_free2],
     F_free=[A_free21,A_free22],
-    C_free=[False,False,False,False,False,True],
-    D_free=[False, True]
+    C_free=[False, False, True],
+    D_free=[False, True, True]
 )
 #C_free=[False, False, False, False, False, True],
 
@@ -134,7 +134,7 @@ foundModel = model.fit(method='LS', verbose=0)
 foundModel.summary()
 
 etilde_final = foundModel.resid #samma som etilde i labben, kollade igår
-acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=30, return_val=True, includeZeroLag= False)
+acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=400, return_val=True, includeZeroLag= False)
 print ("acf")
 check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
@@ -325,7 +325,7 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
         print(f'  The model explains          {100*(1 - m_model/var_y):6.1f}% of the variance.')
         print(f'  The naive explains          {100*(1 - m_naive/var_y):6.1f}%')
 
-evalute(val_wf1, val_temp1,val_nbd1, val1_start, val1_end)
+#evalute(val_wf1, val_temp1,val_nbd1, val1_start, val1_end)
 #evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
 
 np.savez(

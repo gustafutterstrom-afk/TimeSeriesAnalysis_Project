@@ -46,9 +46,9 @@ val2_end = 2000
 
 # Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()
+#waterflowData = np.log(waterflowData)
 nbdData = nbdData.copy()
 nbdData[nbdData == -1] = 0
-
 
 temp_mean = np.mean(tempData[model_start:model_end])
 nbd_mean = np.mean(nbdData[model_start:model_end])
@@ -95,7 +95,7 @@ def KalmanDualBJ(y, x1, x2,
                input_2_A, input_2_C,
                foundModel_B1, foundModel_B2, foundModel_F1, foundModel_F2, foundModel_C,foundModel_D,  k, val_start):
 
-    temp_offset = TEMP_MEAN - temp_mean
+    temp_offset = 0 #TEMP_MEAN - temp_mean
     N = len(y)
     #Input pred 1
     Fx1, Gx1 = polydiv(input_1_C, input_1_A, k)
@@ -217,6 +217,7 @@ def KalmanDualBJ(y, x1, x2,
 
     plt.figure(figsize=(10, 6))
     plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=1)
+    #plt.xlim(200,-1)
     plt.plot(y[testDataInd], label='Realisation')
     plt.plot(yhat_t1[testDataInd], label='Kalman estimate (with predicted input)')
     plt.plot(yhatP[testDataInd], label='Polynomial estimate')
@@ -225,6 +226,27 @@ def KalmanDualBJ(y, x1, x2,
     plt.legend(loc='lower left')
     plt.show()
 
+    varY = np.var(y[testDataInd])
+    eK = y[testDataInd] - yhat_t[testDataInd]  # One-step prediction with known input
+    eK1 = y[testDataInd] - yhat_t1[testDataInd]  # One-step prediction with predicted input
+
+    plotACFnPACF(eP, 40, titleStr='One-step prediction using the polynomial estimate')
+    plotACFnPACF(eK1, 40, titleStr='One-step prediction using the Kalman filter with predicted input')
+    #plotACFnPACF(ehatN, 40, titleStr='One-step prediction using the naive filter')
+    print('Validation data:')
+    print(f'  Estimated variance: {np.var(y[startInd:]):7.2f}\n')
+
+    print('The polynomial estimate:')
+    print(f'  Estimated variance: {np.var(eP):7.2f}')
+    print(f'  Explained variance:   {(1-np.var(eP)/varY)*100:3.2f}%\n')
+
+    print('The Kalman estimate at t (with known input):')
+    print(f'  Estimated variance: {np.var(eK):7.2f}')
+    print(f'  Explained variance:   {(1-np.var(eK)/varY)*100:3.2f}%\n')
+
+    print('The Kalman estimate at t+1 (predicting the input):')
+    print(f'  Estimated variance: {np.var(eK1):7.2f}')
+    print(f'  Explained variance:   {(1-np.var(eK1)/varY)*100:3.2f}%\n')
 
 KalmanDualBJ(
     y=val_wf1,
@@ -242,5 +264,4 @@ KalmanDualBJ(
     foundModel_D=D,
     k=1,
     val_start=val1_start
-
 )
