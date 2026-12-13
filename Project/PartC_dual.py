@@ -46,6 +46,8 @@ val2_end = 2000
 
 # Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()
+nbdData = nbdData.copy()
+nbdData[nbdData == -1] = 0
 
 
 temp_mean = np.mean(tempData[model_start:model_end])
@@ -88,7 +90,7 @@ with np.load(BJ_MODEL_DUAL_INPUT) as fitted:
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
 
-def KalmanARMA(y, x1, x2, 
+def KalmanDualBJ(y, x1, x2, 
                input_1_A, input_1_C, 
                input_2_A, input_2_C,
                foundModel_B1, foundModel_B2, foundModel_F1, foundModel_F2, foundModel_C,foundModel_D,  k, val_start):
@@ -129,12 +131,12 @@ def KalmanARMA(y, x1, x2,
     trueParams = theta0.copy()
 
     xt = np.zeros((noPar, N))
-    xt[:, 1] = theta0
+    #xt[:, 1] = theta0
     
 
     A = np.eye(noPar)
     Rw = np.std(eP)
-    Re = 1e-7 * np.eye(noPar)
+    Re = 1e-6 * np.eye(noPar)
     Rx_t1 = 1e-4 * np.eye(noPar)
     Rx_k = Rx_t1.copy()
     h_et = np.zeros(N)
@@ -143,7 +145,7 @@ def KalmanARMA(y, x1, x2,
     xStd = np.zeros((noPar, N))
     startInd = max(lagA.max(initial=0), lagB.max(initial=0), lagC.max(initial=0), lagD.max(initial=0)) + 1
 
-    #xt[:, startInd - 1] = theta0
+    xt[:, startInd - 1] = theta0
     
 
     for t in range(startInd, N-k):
@@ -224,7 +226,7 @@ def KalmanARMA(y, x1, x2,
     plt.show()
 
 
-KalmanARMA(
+KalmanDualBJ(
     y=val_wf1,
     x1=val_temp1,
     x2=val_nbd1,
