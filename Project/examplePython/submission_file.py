@@ -191,8 +191,8 @@ def KalmanBJ(
 
     # Process newly observed days with the PartC_dual.py update.
     for t in range(max(startInd, done), N):
-        x_t1 = A @ theta
-        C = np.r_[
+        x_t1 = theta
+        C = np.concatenate[
             -y[t - lagA],
             x1[t - lagB],
             x2[t - lagD],
@@ -248,7 +248,7 @@ def solutionA(p):
     A = np.array([1.000000, -1.082599, 0.206152, -0.123554, 0.000000, 0.000000, 0.000000, -0.089558, 0.089558])
 
 
-    pred=predict_variable(y, k, A, C, log_flag=True)
+    pred=predict_A(y, k, A, C)
     return pred
 
 
