@@ -69,11 +69,147 @@ def predict_variable(data, k, A, C, log_flag=True):
 
     return float(prediction)
 
-
 def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na = len(A) - 1
     return e_hat[na:]
+
+def KalmanARMA(y, A, C, k):
+
+    N = len(y)
+
+    KA = A
+    KC = C
+
+    eP = y
+
+    lagA = np.flatnonzero(KA[1:] != 0) + 1
+    lagC = np.flatnonzero(KC[1:] != 0) + 1
+
+    noPar = len(lagA) + len(lagC)
+    theta0 = np.r_[KA[lagA], KC[lagC]]
+
+    xt = np.zeros((noPar, N))
+
+    A = np.eye(noPar)
+    Rw = np.std(eP)
+    Re = 1e-9 * np.eye(noPar)
+    Rx_t1 = 1e-4 * np.eye(noPar)
+
+    h_et = np.zeros(N)
+    yhat = np.zeros(N)
+
+    startInd = max(lagA.max(initial=0),
+                   lagC.max(initial=0)) + 1
+    xt[:, :startInd] = theta0[:,None]
+
+    for t in range(startInd, N):
+
+        x_t1 = A @ xt[:, t-1]
+
+        C = np.r_[
+            -y[t-lagA],
+            h_et[t-lagC]
+        ]
+
+        yhat[t] = C @ x_t1
+
+        Ry = C @ Rx_t1 @ C.T + Rw
+        Kt = Rx_t1 @ C.T / Ry
+
+        h_et[t] = y[t] - yhat[t]
+
+        xt[:, t] = x_t1 + Kt * h_et[t]
+
+        Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
+        Rx_t1 = A @ Rx_t @ A.T + Re
+
+    #########################
+
+    y_work = np.r_[y, np.zeros(k)]
+    e_work = np.r_[h_et, np.zeros(k)]
+
+    for k0 in range(1, k + 1):
+
+        s = N - 1 + k0
+
+        Ck = np.r_[
+            -y_work[s-lagA],
+            e_work[s-lagC]
+        ]
+
+        y_work[s] = Ck @ xt[:, N-1]
+
+    yhatk = y_work[N + k - 1]
+
+    #return yhatk
+    return y_work[N:N + k]
+
+def KalmanBJ(
+    y, KA, KB, KD, KC, k, *, Rw, inputs, drift=1e-6, initial_variance=1e-4
+):
+    """Update a dual-input BJ model and return the next k flow forecasts."""
+    n = len(y)
+    (_, x1, x1_future), (_, x2, x2_future) = inputs
+
+    if any(
+        np.shape(history) != (n,) or np.shape(future) != (k,)
+        for _, history, future in inputs
+    ):
+        raise ValueError("Each BJ input needs n observations and k forecasts")
+
+    lagA = np.flatnonzero(KA[1:]) + 1
+    lagB = np.flatnonzero(KB)
+    lagD = np.flatnonzero(KD)
+    lagC = np.flatnonzero(KC[1:]) + 1
+
+    # Same order as Ct and Ck below.
+    theta = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
+    identity = np.eye(len(theta))
+    noPar = len(theta)
+    Rx_t = initial_variance * identity
+    Re = drift * identity
+
+    # Zero prehistory lets the fitted model form innovations from day one.
+    pad = max(lags.max(initial=0) for lags in (lagA, lagB, lagD, lagC))
+    prehistory = np.zeros(pad)
+    y_work = np.r_[prehistory, y, np.zeros(k)]
+    x1_work = np.r_[prehistory, x1, x1_future]
+    x2_work = np.r_[prehistory, x2, x2_future]
+    h_et = np.zeros_like(y_work)
+
+    theta = np.zeros_like(theta)
+
+    # Update the coefficients using the observed history.
+    for t in range(n):
+        s = pad + t
+        Ct = np.r_[
+            -y_work[s - lagA],
+            x1_work[s - lagB],
+            x2_work[s - lagD],
+            h_et[s - lagC],
+        ]
+        h_et[s] = y_work[s] - Ct @ theta
+
+        if t >= pad:
+            Rx_t1 = Rx_t + Re  # The state transition is the identity.
+            PC = Rx_t1 @ Ct
+            Ry = Ct @ PC + Rw
+            Kt = PC / Ry
+            theta += Kt * h_et[s]
+            Rx_t = Rx_t1 - Ry * np.outer(Kt, Kt)
+
+    # Forecast from the end of the history. Future innovations stay at zero.
+    for s in range(pad + n, pad + n + k):
+        Ck = np.r_[
+            -y_work[s - lagA],
+            x1_work[s - lagB],
+            x2_work[s - lagD],
+            h_et[s - lagC],
+        ]
+        y_work[s] = Ck @ theta
+
+    return y_work[pad + n:]
 
 
 def solutionA(p):
@@ -88,6 +224,18 @@ def solutionA(p):
     return pred
 
 
+BJmodel = {
+'B1': [0.0, 0.0, 0.0, 0.0, 0.0, -0.06505851082156133, 0.010127487702583158],
+'B2': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018628717161149416, 0.004349147831044483, 0.012068385320555035, 0.04706511688155329, 0.03894722788822565, 0.021790241119385857, 0.0247801548483352, 0.028166100515856298, 0.019442817444304, 0.017846983425573018],
+'F1': [1.0, -0.30100659029891286, -0.6667805248684621],
+'F2': [1.0],
+'C': [1.0, 0.0, 0.0, 0.0, 0.0, 0.1971717889565638],
+'D': [1.0, -0.9839480053611134],
+'y_mean': 20.395871559633026,
+'x1_mean': 7.592935779816513,
+'x2_mean': 0.0,
+}
+
 def solutionB(p):
 
 
@@ -97,19 +245,6 @@ def solutionB(p):
     y_nbd = y_nbd.copy()
     y_nbd[y_nbd == -1] = 0
     k = int(p["k"])
-
-
-    BJmodel = {
-    'B1': [0.0, 0.0, 0.0, 0.0, 0.0, -0.06505851082156133, 0.010127487702583158],
-    'B2': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018628717161149416, 0.004349147831044483, 0.012068385320555035, 0.04706511688155329, 0.03894722788822565, 0.021790241119385857, 0.0247801548483352, 0.028166100515856298, 0.019442817444304, 0.017846983425573018],
-    'F1': [1.0, -0.30100659029891286, -0.6667805248684621],
-    'F2': [1.0],
-    'C': [1.0, 0.0, 0.0, 0.0, 0.0, 0.1971717889565638],
-    'D': [1.0, -0.9839480053611134],
-    'y_mean': 20.395871559633026,
-    'x1_mean': 7.592935779816513,
-    'x2_mean': 0.0,
-    }
                              
 
     #C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
@@ -163,13 +298,52 @@ def solutionB(p):
             signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, y_nbd) +
             signal.lfilter(Gy, KC, y_wf))
 
-
     return [yhatk[-1]+BJmodel["y_mean"], xhatk1[-1]+mean_temp, xhatk2[-1]]
 
 state = {'days': 0}  # variables kept between days (calls
 
 def solutionC(p):
-    for d in range(state['days'], len(p['waterflow'])):  # only the days that are new since the last call
-        state['x'] = [p['waterflow'][d], p['temp'][d], p['nbd'][d]]  # e.g. a Kalman filter update
-    state['days'] = len(p['waterflow'])
-    return state['x']
+
+    # Temperature data
+    y_temp = np.asarray(p["temp"], dtype=float).ravel()
+    y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
+    flow = np.asarray(p["waterflow"], dtype=float).ravel()
+    y_nbd = y_nbd.copy()
+    y_nbd[y_nbd == -1] = 0
+    mean_temp = 7.5349459305634605
+    y_temp = y_temp - mean_temp
+
+    k = int(p["k"])
+    A_nbd = np.array([1.000000, -1.149465, 0.151007])
+    C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
+    A_Temp = np.array([1.0, -0.75874529, 0, -0.08826566, *np.zeros(361), -0.42230147, 0.2631629])
+    C_Temp = np.array([1.0, 0, 0, -0.11223741,*np.zeros(361), -0.38573186, 0.0 ])
+
+    # Kalman ARMA temperature prediction
+    predicted_temp = KalmanARMA( y_temp, A_Temp, C_Temp, k )
+    predicted_nbd = KalmanARMA( y_nbd, A_nbd, C_nbd, k )
+    predicted_temp += mean_temp
+
+
+    B1, B2, F1, F2, C, D = (
+        BJmodel[name] for name in ("B1", "B2", "F1", "F2", "C", "D")
+    )
+
+    KA = np.convolve(np.convolve(D, F1), F2)
+    KB = np.convolve(np.convolve(D, B1), F2)
+    KD = np.convolve(np.convolve(D, B2), F1)
+    KC = np.convolve(np.convolve(F1, F2), C)
+
+    mu_y = BJmodel["y_mean"]
+    mu_1 = BJmodel["x1_mean"]
+    mu_2 = BJmodel["x2_mean"]
+
+    flow_path = KalmanBJ(
+        flow - mu_y, KA, KB, KD, KC, k, Rw=3.04, drift=1e-7,
+        inputs=(
+            (KB, y_temp + mean_temp - mu_1, predicted_temp - mu_1),
+            (KD, y_nbd - mu_2, predicted_nbd - mu_2),
+        ),
+    )
+    #return [float(flow_path[-1] + mu_y),predicted_temp,predicted_nbd]
+    return [float(flow_path[-1] + mu_y), float(predicted_temp[-1]), float(predicted_nbd[-1])]
