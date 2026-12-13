@@ -89,7 +89,7 @@ def my_filter(A, C, y):
 ##===== Transform-split============= Only if varance increase or normplot is skew. 
 normplot(waterflowData, titleStr="untransformed data")
 plot_data(waterflowData, title="look for variance-välj transform")
-
+plot_data(tempData, title="look for variance-välj transform")
 """lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
 print(lambda_max)
 plot_data(waterflowData)"""

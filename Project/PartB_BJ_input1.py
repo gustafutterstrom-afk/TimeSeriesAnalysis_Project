@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -66,7 +66,7 @@ with np.load(TEMP_MODEL_PATH) as fitted:
 #Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
 
-
+waterflowData= np.log(waterflowData)
 # ================ NO CHANGES ABOVE THIS LINE ========================
 ################## Cross-correlation####################
 #cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
@@ -205,8 +205,8 @@ Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
 yhatk = signal.lfilter(Fhh, [1], pred_xk) + signal.lfilter(Ghh, KC, val_temp1) + signal.lfilter(Gy, KC, val_wf1)
 
 plt.figure(figsize=(12, 6))
-plt.plot(val_wf1+waterflow_mean, label='Output signal')
-plt.plot(yhatk+waterflow_mean, label='Predicted output')
+plt.plot(np.exp(val_wf1+waterflow_mean), label='Output signal')
+plt.plot(np.exp(yhatk+waterflow_mean), label='Predicted output')
 plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=2, label='Prediction starts')
 plt.legend()
 plt.title(f'Predicted output signal, y_{{t+{k}|t}}')

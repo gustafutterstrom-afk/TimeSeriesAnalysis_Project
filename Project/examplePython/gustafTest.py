@@ -2,6 +2,7 @@ import numpy as np
 from scipy import signal
 from scipy.signal import lfilter
 from pathlib import Path
+import time
 
 
 
@@ -74,7 +75,7 @@ def my_filter(A, C, y):
     na = len(A) - 1
     return e_hat[na:]
 
-def KalmanARMA(y, A, C, k):
+def KalmanARMA(y, A, C, k, input = False):
 
     N = len(y)
 
@@ -105,8 +106,8 @@ def KalmanARMA(y, A, C, k):
 
     for t in range(startInd, N):
 
-        x_t1 = A @ xt[:, t-1]
-
+        x_t1 =  xt[:, t-1]
+    
         C = np.r_[
             -y[t-lagA],
             h_et[t-lagC]
@@ -122,7 +123,8 @@ def KalmanARMA(y, A, C, k):
         xt[:, t] = x_t1 + Kt * h_et[t]
 
         Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
-        Rx_t1 = A @ Rx_t @ A.T + Re
+        Rx_t1 = Rx_t + Re
+    
 
     #########################
 
@@ -139,9 +141,6 @@ def KalmanARMA(y, A, C, k):
         ]
 
         y_work[s] = Ck @ xt[:, N-1]
-
-    yhatk = y_work[N + k - 1]
-
     #return yhatk
     return y_work[N:N + k]
 
@@ -164,7 +163,8 @@ def KalmanBJ(
     lagC = np.flatnonzero(KC[1:]) + 1
 
     # Same order as Ct and Ck below.
-    theta = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
+    #theta = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
+    theta = np.zeros_like(theta)
     identity = np.eye(len(theta))
     noPar = len(theta)
     Rx_t = initial_variance * identity
@@ -178,7 +178,7 @@ def KalmanBJ(
     x2_work = np.r_[prehistory, x2, x2_future]
     h_et = np.zeros_like(y_work)
 
-    theta = np.zeros_like(theta)
+
 
     # Update the coefficients using the observed history.
     for t in range(n):
@@ -302,8 +302,9 @@ def solutionB(p):
 
 state = {'days': 0}  # variables kept between days (calls
 
-def solutionC(p):
 
+def solutionC(p):
+    start = time.perf_counter()
     # Temperature data
     y_temp = np.asarray(p["temp"], dtype=float).ravel()
     y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
@@ -320,10 +321,15 @@ def solutionC(p):
     C_Temp = np.array([1.0, 0, 0, -0.11223741,*np.zeros(361), -0.38573186, 0.0 ])
 
     # Kalman ARMA temperature prediction
-    predicted_temp = KalmanARMA( y_temp, A_Temp, C_Temp, k )
-    predicted_nbd = KalmanARMA( y_nbd, A_nbd, C_nbd, k )
-    predicted_temp += mean_temp
+    t0 = time.perf_counter()
+    predicted_temp = KalmanARMA( y_temp, A_Temp, C_Temp, k, input=True )
+    print("Temperature Kalman:", time.perf_counter() - t0)
+    t0 = time.perf_counter()
 
+    predicted_nbd = KalmanARMA( y_nbd, A_nbd, C_nbd, k, input=True )
+    print("NBD Kalman:", time.perf_counter() - t0)
+    predicted_temp += mean_temp
+   
 
     B1, B2, F1, F2, C, D = (
         BJmodel[name] for name in ("B1", "B2", "F1", "F2", "C", "D")
@@ -337,7 +343,7 @@ def solutionC(p):
     mu_y = BJmodel["y_mean"]
     mu_1 = BJmodel["x1_mean"]
     mu_2 = BJmodel["x2_mean"]
-
+    t0 = time.perf_counter()
     flow_path = KalmanBJ(
         flow - mu_y, KA, KB, KD, KC, k, Rw=3.04, drift=1e-7,
         inputs=(
@@ -345,5 +351,6 @@ def solutionC(p):
             (KD, y_nbd - mu_2, predicted_nbd - mu_2),
         ),
     )
+    print("Kalman BJ:", time.perf_counter() - t0)
     #return [float(flow_path[-1] + mu_y),predicted_temp,predicted_nbd]
     return [float(flow_path[-1] + mu_y), float(predicted_temp[-1]), float(predicted_nbd[-1])]
