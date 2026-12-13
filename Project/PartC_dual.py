@@ -37,9 +37,9 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 365  # 365
+model_start = 0  # 365
 model_end = 1820-365
-val1_start = 1820-365
+val1_start = 1820
 val1_end = 1880
 val2_start = 1940
 val2_end = 2000
@@ -47,9 +47,9 @@ val2_end = 2000
 # Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()
 
-# ================ NO CHANGES ABOVE THIS LINE ========================
 
 temp_mean = np.mean(tempData[model_start:model_end])
+nbd_mean = np.mean(nbdData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData, start=model_start, end=model_end, mean_value=waterflow_mean)
@@ -60,64 +60,98 @@ temp_model = datasplit(tempData, start=model_start, end=model_end, mean_value=te
 val_temp1 = datasplit(tempData, start=model_start, end=val1_end, mean_value=temp_mean)
 val_temp2 = datasplit(tempData, start=model_start, end=val2_end, mean_value=temp_mean)
 
+nbd_model = datasplit(nbdData, start=model_start, end=model_end, mean_value=nbd_mean)
+val_nbd1 = datasplit(nbdData, start=model_start, end=val1_end, mean_value=nbd_mean)
+val_nbd2 = datasplit(nbdData, start=model_start, end=val2_end, mean_value=nbd_mean)
 
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
-poly_path_temp_model = Path(__file__).resolve().with_name("tempBJ_model_input1.npz")
+NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
+BJ_MODEL_DUAL_INPUT = Path(__file__).resolve().with_name("BJ_model_dual_input.npz")
 
 with np.load(TEMP_MODEL_PATH) as fitted:
     TEMP_A = np.asarray(fitted["A_star"], dtype=float).ravel()
     TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
+    TEMP_MEAN = np.asarray(fitted["mean"], dtype=float).ravel()
 
-with np.load(poly_path_temp_model) as fitted:
-    B11 = np.asarray(fitted["B11"], dtype=float).ravel()
-    A21 = np.asarray(fitted["A21"], dtype=float).ravel()
-    C11 = np.asarray(fitted["C11"], dtype=float).ravel()
-    A11 = np.asarray(fitted["A11"], dtype=float).ravel()
-    etilde1 = np.asarray(fitted["errortilde"], dtype=float).ravel()
+with np.load(NBD_MODEL_PATH) as fitted:
+    NBD_A = np.asarray(fitted["A"], dtype=float).ravel()
+    NBD_C = np.asarray(fitted["C"], dtype=float).ravel()
 
+with np.load(BJ_MODEL_DUAL_INPUT) as fitted:
+    B1 = np.asarray(fitted["B1"], dtype=float).ravel()
+    B2 = np.asarray(fitted["B2"], dtype=float).ravel()
+    F1 = np.asarray(fitted["F1"], dtype=float).ravel()
+    F2 = np.asarray(fitted["F2"], dtype=float).ravel()
+    C = np.asarray(fitted["C"], dtype=float).ravel()
+    D = np.asarray(fitted["D"], dtype=float).ravel()
+    etilde2 = np.asarray(fitted["errortilde"], dtype=float).ravel()
 
-def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C, foundModel_A1, k, val_start):
+# ================ NO CHANGES ABOVE THIS LINE ========================
 
+def KalmanARMA(y, x1, x2, 
+               input_1_A, input_1_C, 
+               input_2_A, input_2_C,
+               foundModel_B1, foundModel_B2, foundModel_F1, foundModel_F2, foundModel_C,foundModel_D,  k, val_start):
+
+    temp_offset = TEMP_MEAN - temp_mean
     N = len(y)
-    Fx, Gx = polydiv(input_C, input_A, k)
-    xhatk = signal.lfilter(Gx, input_C, x)
+    #Input pred 1
+    Fx1, Gx1 = polydiv(input_1_C, input_1_A, k)
+    xhatk_1 = signal.lfilter(Gx1, input_1_C, x1) - temp_offset
+    e1 = signal.lfilter(input_1_A, input_1_C, x1 - temp_offset)
+    
+    #Input pred 2
+    Fx1, Gx2 = polydiv(input_2_C, input_2_A, k)
+    xhatk_2 = signal.lfilter(Gx2, input_2_C, x2)
+    e2 = signal.lfilter(input_2_A, input_2_C, x2)
 
-    KA = np.convolve(foundModel_A1, foundModel_A2)
-    KB = np.convolve(foundModel_A1, foundModel_B)
-    KC = np.convolve(foundModel_A2, foundModel_C)
+    KA = np.convolve(np.convolve(foundModel_D, foundModel_F1), foundModel_F2)
+    KB = np.convolve(np.convolve(foundModel_D, foundModel_B1), foundModel_F2)
+    KC = np.convolve(np.convolve(foundModel_F1, foundModel_F2), foundModel_C)
+    KD = np.convolve(np.convolve(foundModel_D, foundModel_B2), foundModel_F1)
 
-    Fy, Gy = polydiv(foundModel_C, foundModel_A1, k)
-    Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
-    yhatP = signal.lfilter(Fhh, 1, xhatk) + signal.lfilter(Ghh, KC, x) + signal.lfilter(Gy, KC, y)
+    Fy, Gy = polydiv(KC, KA, k)
+    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
+    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
+
+    yhatP = (signal.lfilter(Fh1, 1, xhatk_1) + signal.lfilter(Gh1, KC, x1) +
+         signal.lfilter(Fh2, 1, xhatk_2) + signal.lfilter(Gh2, KC, x2) +
+         signal.lfilter(Gy, KC, y))
     eP = y[val_start:] - yhatP[val_start:]
 
     lagA = np.flatnonzero(KA[1:] != 0) + 1      # lags of the free a-coefficients
     lagB = np.flatnonzero(KB != 0)              # lags of the free b-coefficients (incl. lag 0)
     lagC = np.flatnonzero(KC[1:] != 0) + 1      # lags of the free c-coefficients
+    lagD = np.flatnonzero(KD != 0)      # lags of the free d-coefficients
 
-    noPar  = len(lagA) + len(lagB) + len(lagC)
-    theta0 = np.r_[KA[lagA], KB[lagB], KC[lagC]]
+    noPar  = len(lagA) + len(lagB) + len(lagC) + len(lagD)
+    theta0 = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
     trueParams = theta0.copy()
 
     xt = np.zeros((noPar, N))
     xt[:, 1] = theta0
+    
 
     A = np.eye(noPar)
     Rw = np.std(eP)
-    Re = 1e-6 * np.eye(noPar)
+    Re = 1e-7 * np.eye(noPar)
     Rx_t1 = 1e-4 * np.eye(noPar)
     Rx_k = Rx_t1.copy()
     h_et = np.zeros(N)
     yhat_t = np.zeros(N)
     yhat_t1 = np.zeros(N)
     xStd = np.zeros((noPar, N))
-    startInd = max(lagA.max(initial=0), lagB.max(initial=0), lagC.max(initial=0)) + 1
+    startInd = max(lagA.max(initial=0), lagB.max(initial=0), lagC.max(initial=0), lagD.max(initial=0)) + 1
+
+    #xt[:, startInd - 1] = theta0
+    
 
     for t in range(startInd, N-k):
         x_t1 = A @ xt[:, t-1]
 
         C = np.r_[[-y[t-l] for l in lagA],
-          [ x[t-l] for l in lagB],
+          [ x1[t-l] for l in lagB],
+          [ x2[t-l] for l in lagD],
           [h_et[t-l] for l in lagC]]
 
         yhat_t[t] = C @ x_t1
@@ -136,40 +170,26 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
         #########################
 
         Rx_k = Rx_t1.copy()
-
-        """for k0 in range(1, k+1):
-            y_path = np.zeros(len(lagA))
-            x_path = np.zeros(len(lagB))
-            for l in lagA: 
-                if t+k0-l <= 0:
-                    y_path[l-1] = -y[t+k0-l]
-                elif t+k0-l > 0:
-                    y_path[l-1] = yhat_t[t+k0-l]
-
-            for l in lagB: 
-                if t+k0-l <= 0:
-                    x_path[l-1] = x[t+k0-l] 
-                elif t+k0-l > 0:
-                    x_path[l-1] = xt[:, t+k0-l]
-            
-            
-            Ck = np.r_[y_path,     # observed if l >= k, otherwise predicted y
-                x_path,     # observed if l >= k, otherwise predicted x
-                [h_et[t+k-l] for l in lagC]]   # observed if l >= k, otherwise 0
-            Ak = np.linalg.matrix_power(A, k0)
-            yk = (Ck @ Ak @ xt[:, t])  # \hat{y}_{t+k|t} = C_{t+k|t} A^k x_{t|t}
-            Rx_k = A @ Rx_k @ A.T + Re  # R_{t+k+1|t}^{x,x} = A R_{t+k|t}^{x,x} A^T + Re"""
         # Predict all k input values from the same origin t.
+        x1_future = signal.lfilter(
+            input_1_C, input_1_A, np.r_[e1[:t + 1], np.zeros(k)]
+        )[-k:] + temp_offset
+
+        x2_future = signal.lfilter(
+            input_2_C, input_2_A, np.r_[e2[:t + 1], np.zeros(k)]
+        )[-k:]
 
         y_work = np.r_[y[:t + 1], np.zeros(k)]
-        x_work = np.r_[x[:t + 1], xhatk]
+        x1_work = np.r_[x1[:t + 1], x1_future]
+        x2_work = np.r_[x2[:t + 1], x2_future]
         e_work = np.r_[h_et[:t + 1], np.zeros(k)]
 
         for k0 in range(1, k + 1):
             s = t + k0
             Ck = np.r_[
                 -y_work[s - lagA],
-                x_work[s - lagB],
+                x1_work[s - lagB],
+                x2_work[s - lagD],
                 e_work[s - lagC],
             ]
             y_work[s] = Ck @ xt[:, t]  # A is the identity in your code.
@@ -177,13 +197,9 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
         yhat_t1[t + k] = y_work[t + k]
         
     def examine_tested_params():
-        KA0 = KA.copy()
-        KB0 = KB.copy()
-        KC0 = KC.copy()
 
         plotWithConf(np.arange(N), xt.T, xStd.T, trueParams)
-        plt.axvline(x=startInd-1, color='red', linestyle=':', linewidth=1)
-        plt.xlim([startInd-1, N-1])
+        plt.xlim([0, N-1])
         plt.ylim([-1.5, 1.5])
         plt.title(f'Estimated parameters, with Re = {Re[0,0]:.6f} and Rw = {Rw:.3f}')
         plt.xlabel('Time')
@@ -191,13 +207,14 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
 
         print('The final values of the Kalman estimated parameters are:')
         for k0 in range(len(trueParams)):
-            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -k-1]:5.2f} (+/- {xStd[k0, -1]:5.4f}).')
+            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -k-1]:5.2f} (+/- {xStd[k0, -k-1]:5.4f}).')
         print()
 
     examine_tested_params()
     testDataInd = np.arange(startInd, N)
 
     plt.figure(figsize=(10, 6))
+    plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=1)
     plt.plot(y[testDataInd], label='Realisation')
     plt.plot(yhat_t1[testDataInd], label='Kalman estimate (with predicted input)')
     plt.plot(yhatP[testDataInd], label='Polynomial estimate')
@@ -208,14 +225,20 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
 
 
 KalmanARMA(
-    y=waterflow_model,
-    x=temp_model,
-    input_A=TEMP_A,
-    input_C=TEMP_C,
-    foundModel_B=B11,
-    foundModel_A2=A21,
-    foundModel_C=C11,
-    foundModel_A1=A11,
+    y=val_wf1,
+    x1=val_temp1,
+    x2=val_nbd1,
+    input_1_A=TEMP_A,
+    input_1_C=TEMP_C,
+    input_2_A=NBD_A,
+    input_2_C=NBD_C,
+    foundModel_B1=B1,
+    foundModel_B2=B2,
+    foundModel_F1=F1,
+    foundModel_F2=F2,
+    foundModel_C=C,
+    foundModel_D=D,
     k=1,
-    val_start=model_start
+    val_start=val1_start
+
 )

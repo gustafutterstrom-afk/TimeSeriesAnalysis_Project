@@ -136,29 +136,6 @@ def KalmanARMA(y, x, input_A, input_C, foundModel_B, foundModel_A2, foundModel_C
         #########################
 
         Rx_k = Rx_t1.copy()
-
-        """for k0 in range(1, k+1):
-            y_path = np.zeros(len(lagA))
-            x_path = np.zeros(len(lagB))
-            for l in lagA: 
-                if t+k0-l <= 0:
-                    y_path[l-1] = -y[t+k0-l]
-                elif t+k0-l > 0:
-                    y_path[l-1] = yhat_t[t+k0-l]
-
-            for l in lagB: 
-                if t+k0-l <= 0:
-                    x_path[l-1] = x[t+k0-l] 
-                elif t+k0-l > 0:
-                    x_path[l-1] = xt[:, t+k0-l]
-            
-            
-            Ck = np.r_[y_path,     # observed if l >= k, otherwise predicted y
-                x_path,     # observed if l >= k, otherwise predicted x
-                [h_et[t+k-l] for l in lagC]]   # observed if l >= k, otherwise 0
-            Ak = np.linalg.matrix_power(A, k0)
-            yk = (Ck @ Ak @ xt[:, t])  # \hat{y}_{t+k|t} = C_{t+k|t} A^k x_{t|t}
-            Rx_k = A @ Rx_k @ A.T + Re  # R_{t+k+1|t}^{x,x} = A R_{t+k|t}^{x,x} A^T + Re"""
         # Predict all k input values from the same origin t.
 
         y_work = np.r_[y[:t + 1], np.zeros(k)]

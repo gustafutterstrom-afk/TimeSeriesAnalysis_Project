@@ -328,6 +328,17 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
 evalute(val_wf1, val_temp1,val_nbd1, val1_start, val1_end)
 #evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
 
+np.savez(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                 "BJ_model_dual_input.npz"),
+    errortilde=etilde2,
+    B1 = foundModel.B[0],
+    B2 = foundModel.B[1],
+    F1 = foundModel.F[0],
+    F2 = foundModel.F[1],
+    C = foundModel.C,
+    D = foundModel.D
+)
 
 def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
     model = {
