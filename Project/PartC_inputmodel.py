@@ -44,6 +44,13 @@ val1_end = 1880
 val2_start = 1940
 val2_end = 2000
 
+model_start =  365
+model_end = 1757
+val1_start = 1757
+val1_end = val1_start+61
+val2_start = val1_start+182
+val2_end = val2_start+61
+
 # Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()
 
@@ -138,8 +145,8 @@ def KalmanARMA(y, A, C, k):
 
     N = len(y)
 
-    KA = TEMP_A
-    KC = TEMP_C
+    KA = A
+    KC = C
 
     lagA = np.flatnonzero(KA[1:] != 0) + 1
     lagC = np.flatnonzero(KC[1:] != 0) + 1
@@ -189,7 +196,7 @@ def KalmanARMA(y, A, C, k):
 
     y_work = np.r_[y[:t+1], np.zeros(k)]
     e_work = np.r_[h_et[:t+1], np.zeros(k)]
-
+    theta_t = xt[:, t].copy()
     for k0 in range(1, k+1):
         s = t + k0
 
@@ -198,7 +205,8 @@ def KalmanARMA(y, A, C, k):
             e_work[s-lagC]
         ]
 
-        y_work[s] = Ck @ xt[:, t]
+        #y_work[s] = Ck @ xt[:, t]
+        y_work[s] = Ck @ theta_t
 
     yhatk[t+k] = y_work[t+k]
 
@@ -237,6 +245,7 @@ def KalmanARMA(y, A, C, k):
 k=15
 yhat_temp, yhatk_temp, xt_temp, startInd_temp, trueParams_temp,xStd_temp=KalmanARMA(y=val_temp1,A=TEMP_A,C=TEMP_C, k=k)
 yhat_nbd, yhatk_nbd, xt_nbd, startInd_nbd, trueParams_nbd,xStd_nbd=KalmanARMA(y=val_nbd1,A=NBD_A,C=NBD_C, k=k)
+yhat_nbd2, yhatk_nbd2, xt_nbd2, startInd_nbd2, trueParams_nbd2,xStd_nbd2=KalmanARMA(y=val_nbd2,A=NBD_A,C=NBD_C, k=k)
 
 def Kalman_plot(valset,valstart,yhat,yhatk, xt, xStd, trueParams, startInd, title=None):
 
@@ -269,4 +278,8 @@ def Kalman_plot(valset,valstart,yhat,yhatk, xt, xStd, trueParams, startInd, titl
 
 
 Kalman_plot(val_temp1,val1_start,yhat_temp,yhatk_temp, xt_temp, xStd_temp, trueParams_temp, startInd_temp,title="Temp")
-Kalman_plot(val_nbd1,val1_start,yhat_nbd,yhatk_nbd, xt_nbd, xStd_nbd, trueParams_nbd, startInd_nbd, title= "nbd")
+#Kalman_plot(val_nbd1,val1_start,yhat_nbd,yhatk_nbd, xt_nbd, xStd_nbd, trueParams_nbd, startInd_nbd, title= "nbd")
+
+#Kalman_plot(val_nbd2,val2_start,yhat_nbd2,yhatk_nbd2, xt_nbd2, xStd_nbd2, trueParams_nbd2, startInd_nbd2, title= "nbd2")
+
+print(val2_end)

@@ -77,12 +77,12 @@ def my_filter(A, C, y):
     return e_hat[na:]
 
 
-def KalmanARMA(y, A_Temp, C_Temp, k):
+def KalmanARMA(y, A, C, k):
 
     N = len(y)
 
-    KA = A_Temp
-    KC = C_Temp
+    KA = A
+    KC = C
 
     eP = y
 
