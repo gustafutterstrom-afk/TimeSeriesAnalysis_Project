@@ -95,7 +95,6 @@ def compute_ccf(x, y, maxlag):
     return lags, Cxy
 
 def my_filter(A, C, y):
-    
     e_hat = signal.lfilter(A, C, y)
     na=len(A)-1
     return e_hat[na:]
@@ -157,3 +156,24 @@ def plot_data(data, title="", xlable="", ylable="", t=None):
 def datasplit(data,start, end, mean_value):
     """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
     return data[start:end] - mean_value
+
+def rain_to_snowmelt(temp, rain, melt_factor=2.0, initial_snow=0.0):
+    """Return daily liquid input and the snow reserve at the end of each day."""
+    liquid = np.zeros(len(temp))
+    reserve = np.zeros(len(temp))
+    snow = initial_snow
+
+    for day, (degrees, amount) in enumerate(zip(temp, rain, strict=True)):
+        if degrees < 0:
+            snow += amount
+        else:
+            melt = min(snow, melt_factor * degrees)
+            snow -= melt
+            liquid[day] = amount + melt
+
+        reserve[day] = snow
+
+    return liquid, reserve
+
+
+# Example of Kalman filter
