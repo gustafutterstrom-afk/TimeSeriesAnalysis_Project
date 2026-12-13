@@ -37,14 +37,8 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 365  # 365
-model_end = 1820-365
-val1_start = 1820-365
-val1_end = 1880
-val2_start = 1940
-val2_end = 2000
 
-model_start =  365
+model_start =  0
 model_end = 1757
 val1_start = 1757
 val1_end = val1_start+61
@@ -95,59 +89,11 @@ with np.load(poly_path_temp_model) as fitted:
     etilde1 = np.asarray(fitted["errortilde"], dtype=float).ravel()
 
 
-class KalmanARMA:
-    def __init__(self, A, C, Rw, drift=1e-9, initial_variance=1e-4):
-        A, C = np.asarray(A, dtype=float), np.asarray(C, dtype=float)
-        self.ar_lags = np.flatnonzero(A[1:]) + 1
-        self.ma_lags = np.flatnonzero(C[1:]) + 1
-        self.theta = np.r_[A[self.ar_lags], C[self.ma_lags]]
-
-        identity = np.eye(len(self.theta))
-        self.P = initial_variance * identity
-        self.Q = drift * identity
-        self.Rw = Rw
-        self.values = []
-        self.errors = []
-
-    def _row(self, values, errors):
-        ar = [-values[-d] if len(values) >= d else 0.0 for d in self.ar_lags]
-        ma = [errors[-d] if len(errors) >= d else 0.0 for d in self.ma_lags]
-        return np.array(ar + ma)
-
-    def update(self, observed):
-        Ct = self._row(self.values, self.errors)
-        prediction = Ct @ self.theta
-        error = observed - prediction
-
-        P_prior = self.P + self.Q
-        variance = Ct @ P_prior @ Ct + self.Rw
-        gain = P_prior @ Ct / variance
-
-        self.theta += gain * error
-        self.P = P_prior - variance * np.outer(gain, gain)
-        self.values.append(observed)
-        self.errors.append(error)
-        return prediction
-
-    def forecast(self, k):
-        values = self.values.copy()
-        errors = self.errors.copy()
-        path = np.empty(k)
-
-        for h in range(k):
-            path[h] = self._row(values, errors) @ self.theta
-            values.append(path[h])
-            errors.append(0.0)
-
-        return path
-
 def KalmanARMA(y, A, C, k):
 
     N = len(y)
-
     KA = A
     KC = C
-
     lagA = np.flatnonzero(KA[1:] != 0) + 1
     lagC = np.flatnonzero(KC[1:] != 0) + 1
 
@@ -156,21 +102,23 @@ def KalmanARMA(y, A, C, k):
     trueParams = theta0.copy()
     xStd = np.zeros((noPar, N))
     xt = np.zeros((noPar, N))
-    xt[:, 0] = theta0
+    
 
     A = np.eye(noPar)
-    Rw = np.var(y) * 1e-4
+    Rw = np.std(y) * 1e-2
     Re = 1e-9 * np.eye(noPar)
     Rx_t1 = 1e-4 * np.eye(noPar)
 
     h_et = np.zeros(N)
-    yhat = np.zeros(N)
+    yhat = np.full(N,np.nan)
     yhatk = np.full(N, np.nan)
 
     startInd = max(lagA.max(initial=0),
                    lagC.max(initial=0)) + 1
+    #xt[:, startInd] = theta0[:,None]
+    xt[:, :startInd] = theta0[:, None]
 
-    for t in range(startInd, N-k):
+    for t in range(startInd, N):
 
         x_t1 = A @ xt[:, t-1]
 
@@ -194,92 +142,109 @@ def KalmanARMA(y, A, C, k):
 
     #########################
 
-    y_work = np.r_[y[:t+1], np.zeros(k)]
-    e_work = np.r_[h_et[:t+1], np.zeros(k)]
-    theta_t = xt[:, t].copy()
-    for k0 in range(1, k+1):
-        s = t + k0
+        # k-step prediction made at time t, stored at the time it predicts
+        if t + k < N:
+            y_work = np.r_[y[:t+1], np.zeros(k)]
+            e_work = np.r_[h_et[:t+1], np.zeros(k)]
+            theta_t = xt[:, t].copy()
+            for k0 in range(1, k+1):
+                s = t + k0
+                Ck = np.r_[-y_work[s-lagA], e_work[s-lagC]]
+                y_work[s] = Ck @ theta_t
+            yhatk[t+k] = y_work[t+k]
 
-        Ck = np.r_[
-            -y_work[s-lagA],
-            e_work[s-lagC]
-        ]
+    return yhat, yhatk, xt, startInd, trueParams, xStd,k
+ 
 
-        #y_work[s] = Ck @ xt[:, t]
-        y_work[s] = Ck @ theta_t
-
-    yhatk[t+k] = y_work[t+k]
-
-    return yhat, yhatk, xt, startInd, trueParams,xStd
-
-    
-    def examine_tested_params():
-        KA0 = KA.copy()
-        KB0 = KB.copy()
-        KC0 = KC.copy()
-
-        plotWithConf(np.arange(N), xt.T, xStd.T, trueParams)
-        plt.axvline(x=startInd-1, color='red', linestyle=':', linewidth=1)
-        plt.xlim([startInd-1, N-1])
-        plt.ylim([-1.5, 1.5])
-        plt.title(f'Estimated parameters, with Re = {Re[0,0]:.6f} and Rw = {Rw:.3f}')
-        plt.xlabel('Time')
-        plt.show()
-
-        print('The final values of the Kalman estimated parameters are:')
-        for k0 in range(len(trueParams)):
-            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -k-1]:5.2f} (+/- {xStd[k0, -1]:5.4f}).')
-        print()
-
-    examine_tested_params()
-    testDataInd = np.arange(startInd, N)
-
-    plt.figure(figsize=(10, 6))
-    plt.plot(y[testDataInd], label='Realisation')
-    plt.plot(yhat[testDataInd], label='Kalman estimate (with predicted input)')
-    plt.title('One-step prediction of the validation data')
-    plt.xlabel('Time')
-    plt.legend(loc='lower left')
-    plt.show()
 
 k=15
-yhat_temp, yhatk_temp, xt_temp, startInd_temp, trueParams_temp,xStd_temp=KalmanARMA(y=val_temp1,A=TEMP_A,C=TEMP_C, k=k)
-yhat_nbd, yhatk_nbd, xt_nbd, startInd_nbd, trueParams_nbd,xStd_nbd=KalmanARMA(y=val_nbd1,A=NBD_A,C=NBD_C, k=k)
-yhat_nbd2, yhatk_nbd2, xt_nbd2, startInd_nbd2, trueParams_nbd2,xStd_nbd2=KalmanARMA(y=val_nbd2,A=NBD_A,C=NBD_C, k=k)
+yhat_temp, yhatk_temp, xt_temp, startInd_temp, trueParams_temp,xStd_temp,k=KalmanARMA(y=val_temp1,A=TEMP_A,C=TEMP_C, k=k)
+yhat_temp2, yhatk_temp2, xt_temp2, startInd_temp2, trueParams_temp2,xStd_temp2,k=KalmanARMA(y=val_temp2,A=TEMP_A,C=TEMP_C, k=k)
+yhat_nbd, yhatk_nbd, xt_nbd, startInd_nbd, trueParams_nbd,xStd_nbd,k=KalmanARMA(y=val_nbd1,A=NBD_A,C=NBD_C, k=k)
+yhat_nbd2, yhatk_nbd2, xt_nbd2, startInd_nbd2, trueParams_nbd2,xStd_nbd2,k=KalmanARMA(y=val_nbd2,A=NBD_A,C=NBD_C, k=k)
 
-def Kalman_plot(valset,valstart,yhat,yhatk, xt, xStd, trueParams, startInd, title=None):
 
-    # Plot estimated parameters with confidence intervals
-    plt.figure(figsize=(12, 6))
+
+def Kalman_plot(valset, valstart, yhat, yhatk, xt, xStd,
+                trueParams, startInd, k, title=None):
+
     N = len(valset)
-    print(trueParams)
-    plotWithConf(np.arange(N), xt.T, 1.96 * xStd.T, trueParams)
-    plt.axvline(x=valstart, color='red', linestyle=':', linewidth=1.5,label='Validation starts')
+    originalInd = np.arange(N)
+    # Plot estimated parameters
+    plt.figure(figsize=(12, 6))
+
+    plotWithConf(originalInd,xt[:].T,1.96 * xStd[:].T,trueParams)
+    plt.axvline(x=valstart,color='red',linestyle=':',linewidth=1.5,label='Validation starts' )
+
     plt.title('Estimated ARMA parameters with confidence intervals')
-    plt.xlabel('Time')
+    plt.xlabel('Original dataset index')
     plt.ylabel('Parameter value')
     plt.legend()
     plt.show()
 
-    # Plot actual values against predictions
-    testDataInd = np.arange(startInd, N)
 
     plt.figure(figsize=(12, 6))
-    plt.plot(testDataInd, valset[testDataInd], label='Actual ', color='green')
-    plt.plot(testDataInd, yhat[testDataInd], label=f'ARMA {k}-step prediction')
-    plt.plot(testDataInd, yhatk[testDataInd],label=f'ARMA {k}-step prediction', linestyle='--')
-    plt.axvline(x=valstart, color='red', linestyle=':', linewidth=1.5,label='Estimation starts')
+    plt.plot(originalInd,valset,label='Actual',color='green')
+    plt.plot(originalInd,yhat,label='One-step prediction')
+    plt.plot(originalInd,yhatk,label=f'ARMA {k}-step prediction',linestyle='--')
+    plt.axvline(x=valstart,color='red',linestyle=':',linewidth=1.5,label='Validation starts')
     plt.title('ARMA predictions vs actual values')
-    plt.xlabel('Time')
-    plt.ylabel(title)
+    plt.xlabel('Original dataset index')
+    plt.ylabel(title if title is not None else 'Value')
     plt.legend()
     plt.show()
 
+Kalman_plot(
+    val_temp1,
+    val1_start,
+    yhat_temp,
+    yhatk_temp,
+    xt_temp,
+    xStd_temp,
+    trueParams_temp,
+    startInd_temp,
+    k,
+    title="Temp"
+)#Kalman_plot(val_nbd1,val1_start,yhat_nbd,yhatk_nbd, xt_nbd, xStd_nbd, trueParams_nbd, startInd_nbd, title= "nbd")
 
 
-Kalman_plot(val_temp1,val1_start,yhat_temp,yhatk_temp, xt_temp, xStd_temp, trueParams_temp, startInd_temp,title="Temp")
-#Kalman_plot(val_nbd1,val1_start,yhat_nbd,yhatk_nbd, xt_nbd, xStd_nbd, trueParams_nbd, startInd_nbd, title= "nbd")
+Kalman_plot(
+    val_temp2,
+    val2_start,
+    yhat_temp2,
+    yhatk_temp2,
+    xt_temp2,
+    xStd_temp2,
+    trueParams_temp2,
+    startInd_temp2,
+    k,
+    title="Temp2"
+)#Kalman_plot(val_nbd1,val1_start,yhat_nbd,yhatk_nbd, xt_nbd, xStd_nbd, trueParams_nbd, startInd_nbd, title= "nbd")
 
-#Kalman_plot(val_nbd2,val2_start,yhat_nbd2,yhatk_nbd2, xt_nbd2, xStd_nbd2, trueParams_nbd2, startInd_nbd2, title= "nbd2")
 
-print(val2_end)
+Kalman_plot(
+    val_nbd1,
+    val1_start,
+    yhat_nbd,
+    yhatk_nbd,
+    xt_nbd,
+    xStd_nbd,
+    trueParams_nbd,
+    startInd_nbd,
+    k,
+    title="NBD"
+)
+
+
+Kalman_plot(
+    val_nbd2,
+    val2_start,
+    yhat_nbd2,
+    yhatk_nbd2,
+    xt_nbd2,
+    xStd_nbd2,
+    trueParams_nbd2,
+    startInd_nbd2,
+    k,
+    title="NBD"
+)

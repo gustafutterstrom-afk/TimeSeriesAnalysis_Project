@@ -94,11 +94,11 @@ def KalmanARMA(y, A, C, k):
     trueParams = theta0.copy()
 
     xt = np.zeros((noPar, N))
-    xt[:, 0] = theta0
+    #xt[:, 0] = theta0
 
     A = np.eye(noPar)
-    Rw = np.std(eP)
-    Re = 1e-6 * np.eye(noPar)
+    Rw = np.var(eP)
+    Re = 1e-9 * np.eye(noPar)
     Rx_t1 = 1e-4 * np.eye(noPar)
 
     h_et = np.zeros(N)
@@ -106,6 +106,7 @@ def KalmanARMA(y, A, C, k):
 
     startInd = max(lagA.max(initial=0),
                    lagC.max(initial=0)) + 1
+    xt[:, :startInd] = theta0[:, None]
 
     for t in range(startInd, N):
 
