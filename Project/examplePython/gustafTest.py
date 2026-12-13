@@ -69,13 +69,10 @@ def predict_variable(data, k, A, C, log_flag=True):
 
     return float(prediction)
 
-
-
 def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na = len(A) - 1
     return e_hat[na:]
-
 
 def KalmanARMA(y, A, C, k):
 
@@ -147,7 +144,6 @@ def KalmanARMA(y, A, C, k):
 
     #return yhatk
     return y_work[N:N + k]
-
 
 def KalmanBJ(
     y, KA, KB, KD, KC, k, *, Rw, inputs, drift=1e-6, initial_variance=1e-4

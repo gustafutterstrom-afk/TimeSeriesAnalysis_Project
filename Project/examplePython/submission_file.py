@@ -1,3 +1,4 @@
+
 import numpy as np
 from scipy import signal
 from scipy.signal import lfilter
@@ -28,34 +29,37 @@ def equal_length(*args):
     
     return tuple(out_args)
 
-def polydiv(C, A, h):
+def polydiv(C, A, k):
     """
-    Computes the polynomial division C(z) = A(z)*F(z) + z^{-h}*G(z).
+    Computes the polynomial division C(z) = A(z)*F(z) + z^{-k}*G(z).
 
     Parameters:
     - C (array): Dividend polynomial C(z).
     - A (array): Divisor polynomial A(z).
-    - h (int): Degree of the monomial z^{-h} that multiplies G(z).
+    - k (int): Degree of the monomial z^{-k} that multiplies G(z).
 
     Returns:
     - F (array): Quotient polynomial F(z) in the division.
     - G (array): Remainder polynomial G(z) after performing the division.
     """
     C,A = equal_length(C,A)
-    v = np.concatenate(([1],np.zeros(h-1)))
+    v = np.concatenate(([1],np.zeros(k-1)))
     F,G = signal.deconvolve(np.convolve(v,C),A)
     return F,G
 
-def predict_variable(data, h, A, C, log_flag=True, seq = False):
+def predict_variable(data, k, A, C, log_flag=True):
+
+
     # Transform data if log_flag is True
     if log_flag:
         y_model = np.log(data)
     else:
         y_model = data
 
-    Fk, Gk = polydiv(C, A, h)
+    Fk, Gk = polydiv(C, A, k)
 
-    y_extended = np.concatenate((y_model, np.zeros(h)))
+    y_extended = np.concatenate((y_model, np.zeros(k)))
+
     yhat_k = signal.lfilter(Gk, C, y_extended)
 
     # Transform prediction back if necessary
@@ -64,15 +68,134 @@ def predict_variable(data, h, A, C, log_flag=True, seq = False):
     else:
         prediction = yhat_k[-1]
 
-    if seq:
-        prediction = yhat_k
-
-    return prediction
+    return float(prediction)
 
 def my_filter(A, C, y):
     e_hat = signal.lfilter(A, C, y)
     na = len(A) - 1
     return e_hat[na:]
+
+def _resume(cache, history, theta0, P0):
+    n = len(history[0])
+    done = cache.get("done", 0)
+
+    # A shorter or different history starts a fresh filter.
+    if done and any(
+        not np.array_equal(now[:done], old)
+        for now, old in zip(history, cache["history"])
+    ):
+        cache.clear()
+        done = 0
+
+    errors = np.zeros(n)
+    if done:
+        errors[:done] = cache["errors"]
+
+    theta = cache.get("theta", theta0).copy()
+    P = cache.get("P", P0).copy()
+    return done, theta, P, errors
+
+
+def _save(cache, history, theta, P, errors):
+    cache.update(
+        done=len(history[0]),
+        history=tuple(np.array(series, copy=True) for series in history),
+        theta=theta,
+        P=P,
+        errors=errors,
+    )
+
+
+def KalmanARMA(y, A, C, k, *, Rw, cache):
+    n = len(y)
+    lagA = np.flatnonzero(A[1:]) + 1
+    lagC = np.flatnonzero(C[1:]) + 1
+    theta0 = np.r_[A[lagA], C[lagC]]
+    identity = np.eye(len(theta0))
+    Re = 1e-9 * identity
+    start = 1 + max(lagA.max(initial=0), lagC.max(initial=0))
+
+    history = (y,)
+    done, theta, P, h_et = _resume(cache, history, theta0, 1e-4 * identity)
+
+    for t in range(max(done, start), n):
+        Ct = np.concatenate((-y[t - lagA], h_et[t - lagC]))
+        h_et[t] = y[t] - Ct @ theta
+        PC = P @ Ct
+        Ry = Ct @ PC + Rw
+        Kt = PC / Ry
+        theta += Kt * h_et[t]
+        P = P - Ry * np.outer(Kt, Kt) + Re
+
+    _save(cache, history, theta, P, h_et)
+
+    pad = start - 1
+    y_work = np.r_[np.zeros(pad), y, np.zeros(k)]
+    e_work = np.r_[np.zeros(pad), h_et, np.zeros(k)]
+    for s in range(pad + n, pad + n + k):
+        Ck = np.concatenate((-y_work[s - lagA], e_work[s - lagC]))
+        y_work[s] = Ck @ theta
+
+    return y_work[-k:]
+
+
+def KalmanBJ(
+    y, KA, KB, KD, KC, k, *, Rw, inputs, cache,
+    drift=1e-6, initial_variance=1e-4,
+):
+    n = len(y)
+    (_, x1, x1_future), (_, x2, x2_future) = inputs
+    if any(
+        np.shape(history) != (n,) or np.shape(future) != (k,)
+        for _, history, future in inputs
+    ):
+        raise ValueError("Each BJ input needs n observations and k forecasts")
+
+    lagA = np.flatnonzero(KA[1:]) + 1
+    lagB = np.flatnonzero(KB)
+    lagD = np.flatnonzero(KD)
+    lagC = np.flatnonzero(KC[1:]) + 1
+    pad = max(lags.max(initial=0) for lags in (lagA, lagB, lagD, lagC))
+
+    theta0 = np.zeros(len(lagA) + len(lagB) + len(lagD) + len(lagC))
+    identity = np.eye(len(theta0))
+    Re = drift * identity
+
+    history = (y, x1, x2)
+    done, theta, P, h_et = _resume(
+        cache, history, theta0, initial_variance * identity + Re
+    )
+
+    prehistory = np.zeros(pad)
+    y_work = np.r_[prehistory, y, np.zeros(k)]
+    x1_work = np.r_[prehistory, x1, x1_future]
+    x2_work = np.r_[prehistory, x2, x2_future]
+    e_work = np.r_[prehistory, h_et, np.zeros(k)]
+
+    def row(s):
+        return np.concatenate((
+            -y_work[s - lagA], x1_work[s - lagB],
+            x2_work[s - lagD], e_work[s - lagC],
+        ))
+
+    for t in range(done, n):
+        s = pad + t
+        Ct = row(s)
+        e_work[s] = y_work[s] - Ct @ theta
+        if t >= pad:
+            PC = P @ Ct
+            Ry = Ct @ PC + Rw
+            Kt = PC / Ry
+            theta += Kt * e_work[s]
+            P = P - Ry * np.outer(Kt, Kt) + Re
+
+    _save(cache, history, theta, P, e_work[pad:pad + n].copy())
+
+    for s in range(pad + n, pad + n + k):
+        y_work[s] = row(s) @ theta
+
+    return y_work[-k:]
+
 
 def solutionA(p):
     y = np.asarray(p["waterflow"], dtype=float).ravel()
@@ -85,12 +208,47 @@ def solutionA(p):
     pred=predict_variable(y, k, A, C, log_flag=True)
     return pred
 
-"""def predict_bj(waterflow, temperature, nbd, BJmodel, k):
 
-    if k < 1:
-        raise ValueError("Provide temperature forecasts for steps 1,...,h.")
+BJmodel = {
+'B1': [0.0, 0.0, 0.0, 0.0, 0.0, -0.06505851082156133, 0.010127487702583158],
+'B2': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.018628717161149416, 0.004349147831044483, 0.012068385320555035, 0.04706511688155329, 0.03894722788822565, 0.021790241119385857, 0.0247801548483352, 0.028166100515856298, 0.019442817444304, 0.017846983425573018],
+'F1': [1.0, -0.30100659029891286, -0.6667805248684621],
+'F2': [1.0],
+'C': [1.0, 0.0, 0.0, 0.0, 0.0, 0.1971717889565638],
+'D': [1.0, -0.9839480053611134],
+'y_mean': 20.395871559633026,
+'x1_mean': 7.592935779816513,
+'x2_mean': 0.0,
+}
 
-    # Read the fitted BJ polynomials.
+def solutionB(p):
+
+
+    y_temp = np.asarray(p["temp"], dtype=float).ravel()
+    y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
+    y_wf = np.asarray(p["waterflow"], dtype=float).ravel()
+    y_nbd = y_nbd.copy()
+    y_nbd[y_nbd == -1] = 0
+    k = int(p["k"])
+                             
+
+    #C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
+    #A_temp = np.array([1.0, -0.7286393746528835])
+    mean_temp = 7.5349459305634605
+    y_temp = y_temp-mean_temp
+    #D365 = np.array([1.0, *np.zeros(364), -1.0])
+    #A_star = np.convolve(A_temp, D365)
+    A_star= np.array([1.0,-0.75874529,0, -0.08826566, *np.zeros(361), -0.42230147, 0.2631629])
+    C_temp = np.array([1.0,0,0,-0.11223741, *np.zeros(361), -0.38573186, 0.0])
+    #pred_temp=predict_variable(y_temp,k,A_star,C_temp,log_flag=False)
+
+
+    A_nbd = np.array([1.000000, -1.149465, 0.151007])
+    C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
+    #pred_nbd=predict_variable(y_nbd,k,A_nbd,C_nbd,log_flag=False)
+
+
+    y_wf = y_wf-BJmodel["y_mean"]
     output_B1 = np.asarray(BJmodel["B1"], dtype=float)
     output_B2 = np.asarray(BJmodel["B2"], dtype=float)
     output_F1 = np.asarray(BJmodel["F1"], dtype=float)
@@ -98,228 +256,85 @@ def solutionA(p):
     output_C = np.asarray(BJmodel["C"], dtype=float)
     output_D = np.asarray(BJmodel["D"], dtype=float)
 
+
     # Form the BJ prediction polynomials.
     KA = np.convolve(np.convolve(output_D, output_F1), output_F2)
     KB = np.convolve(np.convolve(output_D, output_B1), output_F2)
     KC = np.convolve(np.convolve(output_F1, output_F2), output_C)
     KD = np.convolve(np.convolve(output_D, output_B2), output_F1)
 
+
     Fy, Gy = polydiv(KC, KA, k)
     Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
     Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
-    
-
-    #pred_yk = waterflow.copy()
-    # This is the predicted xt vector; it is known up to the start of the prediction.
-
-    # Extend the arrays to hold future predictions
-    #pred_yk = np.concatenate([pred_yk, np.zeros(k)])
-    #pred_xk_temp = np.concatenate([pred_xk_temp, np.zeros(k)])
-    #pred_xk_nbd = np.concatenate([pred_xk_nbd, np.zeros(k)])
-
+    pad = np.zeros(k)
+    y_wf, y_temp, y_nbd = [np.concatenate([s, pad]) for s in (y_wf, y_temp, y_nbd)]
     # Predict the input signals.
-    temp_extended = np.concatenate([temperature[:-k], np.zeros(k)])
-    nbd_extended = np.concatenate([nbd[:-k], np.zeros(k)])
-    waterflow_extended = np.concatenate([waterflow, np.zeros(k)])
+    Fx1, Gx1 = polydiv(C_temp, A_star, k)
+    xhatk1 = signal.lfilter(Gx1, C_temp, y_temp)
+    #xhatk1 = xhatk1 + temp_mean
+
+    Fx2, Gx2 = polydiv(C_nbd, A_nbd, k)
+    xhatk2 = signal.lfilter(Gx2, C_nbd, y_nbd)
+
 
         # Form the predicted output signal using the predicted input signals.
-    yhatk = (signal.lfilter(Fh1, 1, temp_extended) + signal.lfilter(Gh1, KC, temperature) +
-            signal.lfilter(Fh2, 1, nbd_extended) + signal.lfilter(Gh2, KC, nbd) +
-            signal.lfilter(Gy, KC, waterflow_extended))
-    #print(yhatk[-15:], len(yhatk), waterflow[-15:], len(waterflow))
+    yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, y_temp) +
+            signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, y_nbd) +
+            signal.lfilter(Gy, KC, y_wf))
 
-    return float(yhatk[-1]+ BJmodel["y_mean"])
-"""
+    return [yhatk[-1]+BJmodel["y_mean"], xhatk1[-1]+mean_temp, xhatk2[-1]]
 
-def predict_bj(
-    waterflow,
-    temperature,
-    nbd,
-    temp_forecasts,
-    nbd_forecasts,
-    BJmodel,
-    k,
-):
-
-    if k < 1:
-        raise ValueError("k must be positive.")
-
-    # Observed histories, centred using the BJ training means.
-    y = np.asarray(waterflow, dtype=float).ravel() - BJmodel["y_mean"]
-    x1 = np.asarray(temperature, dtype=float).ravel() - BJmodel["x1_mean"]
-    x2 = np.asarray(nbd, dtype=float).ravel() - BJmodel["x2_mean"]
-
-    future1 = np.asarray(temp_forecasts, dtype=float).ravel() - BJmodel["x1_mean"]
-    future2 = np.asarray(nbd_forecasts, dtype=float).ravel() - BJmodel["x2_mean"]
-
-    if not (len(y) == len(x1) == len(x2)):
-        raise ValueError("All observed histories must have equal lengths.")
-
-    if len(future1) != k or len(future2) != k:
-        raise ValueError("Each input needs forecasts for steps 1,...,k.")
-
-    B1 = np.asarray(BJmodel["B1"], dtype=float)
-    B2 = np.asarray(BJmodel["B2"], dtype=float)
-    F1 = np.asarray(BJmodel["F1"], dtype=float)
-    F2 = np.asarray(BJmodel["F2"], dtype=float)
-    C = np.asarray(BJmodel["C"], dtype=float)
-    D = np.asarray(BJmodel["D"], dtype=float)
-
-    # Keep your common-denominator polynomial formulation.
-    KA = np.convolve(np.convolve(D, F1), F2)
-    KB = np.convolve(np.convolve(D, B1), F2)
-    KC = np.convolve(np.convolve(F1, F2), C)
-    KD = np.convolve(np.convolve(D, B2), F1)
-
-    Fy, Gy = polydiv(KC, KA, k)
-    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
-    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
-
-    # All five sequences below have length N + k.
-    # Preserve the complete observed histories.
-    temp_with_forecasts = np.concatenate([x1, future1])
-    nbd_with_forecasts = np.concatenate([x2, future2])
-
-    temp_known = np.concatenate([x1, np.zeros(k)])
-    nbd_known = np.concatenate([x2, np.zeros(k)])
-    waterflow_known = np.concatenate([y, np.zeros(k)])
-
-    # Evaluate each contribution at the final target date.
-    prediction = (
-        signal.lfilter(Fh1, [1.0], temp_with_forecasts)[-1]
-        + signal.lfilter(Gh1, KC, temp_known)[-1]
-        + signal.lfilter(Fh2, [1.0], nbd_with_forecasts)[-1]
-        + signal.lfilter(Gh2, KC, nbd_known)[-1]
-        + signal.lfilter(Gy, KC, waterflow_known)[-1]
-    )
-
-    return float(prediction + BJmodel["y_mean"])
-
-"""BJ_MODEL = {
-    'B1': [0.07244075903476276, 0.0, 0.0, 0.0, 0.0, -0.10546528162356693, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.06387997118841433],
-    'B2': [1.0, 0.5659759239452902, -0.09483054361343225, 0.02357766839051273, 0.07697673137942661],
-    'F1': [1.0, -0.2683601675013356, -0.5458343321257374],
-    'F2': [1.0, -0.32570341972275313, -0.6631300518931421],
-    'C': [1.0],
-    'D': [1.0, -1.000189627428944],
-    'y_mean': 20.395871559633026,
-    'x1_mean': 7.592935779816513,
-    'x2_mean': 1.398348623853211,
-}"""
-BJ_MODEL = {
-    'B1': [0.020079152985439736, 0.0, 0.0, 0.0, 0.0, -0.06747202832676907, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.05337430339096692],
-    'B2': [-0.016453049454565598, 0.034568817971413944, 0.018690706268393278, 0.060337318070518044, 0.08623279353386096],
-    'F1': [1.0, -0.2683601675013356, -0.5458343321257374],
-    'F2': [1.0, -0.6946661938821741, -0.2953424666168817],
-    'C': [1.0],
-    'D': [1.0, -0.9883929536406321],
-    'y_mean': 20.395871559633026,
-    'x1_mean': 7.592935779816513,
-    'x2_mean': 1.398348623853211,
-}
-# Temperature forecasting model.
-TEMP_A = np.array([1.0, -0.7286393746528835]) #RÄtt
-TEMP_C = np.array([
-    1.0,
-    *np.zeros(364),
-    -0.5948083071603908,
-    0.02795414378177914,
-]) #RÄtt
-TEMP_MEAN = 7.5349459305634605 #RÄtt
-
-D365 = np.array([1.0, *np.zeros(364), -1.0]) #Look for diff length if yearly convolve
-TEMP_A_STAR = np.convolve(TEMP_A, D365)
-
-# NBD forecasting model.
-NBD_A = np.array([1.0, -1.149465, 0.151007])
-NBD_C = np.array([1.0, -0.974432, 0.0])
-
-
-"""def solutionB(p):
-    waterflow = np.asarray(p["waterflow"], dtype=float).ravel().copy()
-    y_temp = np.asarray(p["temp"], dtype=float).ravel().copy()
-    y_nbd = np.asarray(p["nbd"], dtype=float).ravel().copy()
-    k = int(p["k"])
-
-    C_temp = np.array([1.0, *np.zeros(364), -0.5948083071603908, 0.02795414378177914])
-    A_temp = np.array([1.0, -0.7286393746528835])
-    mean_temp = 7.5349459305634605
-    y_temp = y_temp-mean_temp
-    D365 = np.array([1.0, *np.zeros(364), -1.0])
-    A_star = np.convolve(A_temp, D365)
-    pred_temp=predict_variable(data=y_temp,h=k,A=A_star,C=C_temp,log_flag=False, seq=True)
-
-
-    A_nbd = np.array([1.000000, -1.149465, 0.151007])
-    C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
-    pred_nbd=predict_variable(y_nbd,k,A_nbd,C_nbd,log_flag=False, seq=True)
-
-    print(np.sum(pred_temp!=0), " vs ",len(pred_temp) )
-
-    pred_waterflow = predict_bj(waterflow, pred_temp, pred_nbd, BJmodel=BJ_MODEL, k=k)
-
-    return [pred_waterflow, pred_temp[-1]+mean_temp, pred_nbd[-1]]
-"""
-
-def solutionB(p):
-    waterflow = np.asarray(p["waterflow"], dtype=float).ravel().copy()
-    temperature = np.asarray(p["temp"], dtype=float).ravel().copy()
-    nbd = np.asarray(p["nbd"], dtype=float).ravel().copy()
-    #nbd[nbd == -1] = 0 #Gives worse scores
-    k = int(p["k"])
-
-    if k < 1:
-        raise ValueError("k must be positive.")
-
-    # Forecast temperature at each horizon from the SAME history.
-    # Add TEMP_MEAN so the forecasts are in original units.
-    temp_forecasts = np.array([
-        predict_variable(
-            temperature - TEMP_MEAN,
-            h,
-            TEMP_A_STAR,
-            TEMP_C,
-            log_flag=False,
-            seq=False,
-        ) + TEMP_MEAN
-        for h in range(1, k + 1)
-    ])
-
-    # Preserve your existing NBD model and preprocessing.
-    nbd_forecasts = np.array([
-        predict_variable(
-            nbd,
-            h,
-            NBD_A,
-            NBD_C,
-            log_flag=False,
-            seq=False,
-        )
-        for h in range(1, k + 1)
-    ])
-
-    #print(nbd_forecasts)
-    # Pass observed histories AND future forecasts separately.
-    pred_waterflow = predict_bj(
-        waterflow=waterflow,
-        temperature=temperature,
-        nbd=nbd,
-        temp_forecasts=temp_forecasts,
-        nbd_forecasts=nbd_forecasts,
-        BJmodel=BJ_MODEL,
-        k=k,
-    )
-
-    return [
-        pred_waterflow,
-        float(temp_forecasts[-1]),
-        float(nbd_forecasts[-1]),
-    ]
-
-state = {'days': 0}  # variables kept between days (calls
+state = {"temp": {}, "nbd": {}, "flow": {}}  # One cache per signal.
 
 def solutionC(p):
-    for d in range(state['days'], len(p['waterflow'])):  # only the days that are new since the last call
-        state['x'] = [p['waterflow'][d], p['temp'][d], p['nbd'][d]]  # e.g. a Kalman filter update
-    state['days'] = len(p['waterflow'])
-    return state['x']
+
+    # Temperature data
+    y_temp = np.asarray(p["temp"], dtype=float).ravel()
+    y_nbd = np.asarray(p["nbd"], dtype=float).ravel()
+    flow = np.asarray(p["waterflow"], dtype=float).ravel()
+    y_nbd = y_nbd.copy()
+    y_nbd[y_nbd == -1] = 0
+    mean_temp = 7.5349459305634605
+    y_temp = y_temp - mean_temp
+    Rw = np.std(flow)
+    Rw_1 = np.std(y_temp)
+    Rw_2 = np.std(y_nbd)
+
+
+    k = int(p["k"])
+    A_nbd = np.array([1.000000, -1.149465, 0.151007])
+    C_nbd = np.array([1.000000, -0.974432, 0.000000]) 
+    A_Temp = np.array([1.0, -0.75874529, 0, -0.08826566, *np.zeros(361), -0.42230147, 0.2631629])
+    C_Temp = np.array([1.0, 0, 0, -0.11223741,*np.zeros(361), -0.38573186, 0.0 ])
+
+    # Fixed training innovation variances let the filter resume across calls.
+    predicted_temp = KalmanARMA(
+        y_temp, A_Temp, C_Temp, k, Rw=Rw_1, cache=state["temp"]
+    ) + mean_temp
+    predicted_nbd = KalmanARMA(
+        y_nbd, A_nbd, C_nbd, k, Rw=Rw_2, cache=state["nbd"]
+    )
+
+
+    B1, B2, F1, F2, C, D = (
+        BJmodel[name] for name in ("B1", "B2", "F1", "F2", "C", "D")
+    )
+
+    KA = np.convolve(np.convolve(D, F1), F2)
+    KB = np.convolve(np.convolve(D, B1), F2)
+    KD = np.convolve(np.convolve(D, B2), F1)
+    KC = np.convolve(np.convolve(F1, F2), C)
+
+    mu_y = BJmodel["y_mean"]
+    mu_1 = BJmodel["x1_mean"]
+    mu_2 = BJmodel["x2_mean"]
+
+    flow_path = KalmanBJ(
+        flow - mu_y, KA, KB, KD, KC, k, Rw=3.94, drift=1e-7, cache=state["flow"],
+        inputs=(
+            (KB, y_temp + mean_temp - mu_1, predicted_temp - mu_1),
+            (KD, y_nbd - mu_2, predicted_nbd - mu_2),
+        ),
+    )
+    return [float(flow_path[-1] + mu_y), float(predicted_temp[-1]), float(predicted_nbd[-1])]

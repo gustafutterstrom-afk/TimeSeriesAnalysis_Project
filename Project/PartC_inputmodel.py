@@ -1,6 +1,4 @@
 
-from __future__ import annotations
-
 # Import necessary libraries
 import numpy as np
 import matplotlib.pyplot as plt

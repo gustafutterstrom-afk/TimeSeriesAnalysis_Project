@@ -38,17 +38,16 @@ sys.path.append(
 import tsa_lth.analysis
 import tsa_lth.modelling
 import tsa_lth.tests
-import PartC_inputmodel
+
 importlib.reload(tsa_lth.analysis)
 importlib.reload(tsa_lth.modelling)
 importlib.reload(tsa_lth.tests)
-importlib.reload(PartC_inputmodel)
 
-from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
+from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred, plotWithConf
 from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM, estimateBJ
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
-from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, datasplit
-from PartC_inputmodel import KalmanARMA, Kalman_plot
+from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
+
 
 def plot_data(data, title="", xlable="", ylable="", t=None):
     """Plot data against dates. Pass t (a slice of `dates`) when plotting a subset."""
@@ -128,7 +127,7 @@ d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
 print(" Mean of the diff.data")
 test_mean(d_wf)
 plotACFnPACF(d_wf, noLags=450)
-A_free = np.array([1,1,1,0,0,0,0,1])        # start with AR(1) on the differenced data
+A_free = np.array([1,1,1,1,1,1,1,1,1,1,1,1,1])        # start with AR(1) on the differenced data
 C_free = np.array([1,0,0,0,0,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
 #C_free = np.array([1]+365*[0]+[1])
 res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
@@ -176,10 +175,115 @@ _, sim_y = simulate_data(
     n=len(data), seed=42, A1=A_star, C=model.C, var_e=sigma2, bj=False, clipping = 100
 )
 
+def KalmanARMA(y, A, C, k):
+
+    N = len(y)
+    KA = A
+    KC = C
+    lagA = np.flatnonzero(KA[1:] != 0) + 1
+    lagC = np.flatnonzero(KC[1:] != 0) + 1
+
+    noPar = len(lagA) + len(lagC)
+    theta0 = np.r_[KA[lagA], KC[lagC]]
+    trueParams = theta0.copy()
+    xStd = np.zeros((noPar, N))
+    xt = np.zeros((noPar, N))
+    
+
+    A = np.eye(noPar)
+    Rw = np.std(y) * 1e-2
+    Re = 1e-9 * np.eye(noPar)
+    Rx_t1 = 1e-4 * np.eye(noPar)
+
+    h_et = np.zeros(N)
+    yhat = np.full(N,np.nan)
+    yhatk = np.full(N, np.nan)
+
+    startInd = max(lagA.max(initial=0),
+                   lagC.max(initial=0)) + 1
+    #xt[:, startInd] = theta0[:,None]
+    xt[:, :startInd] = theta0[:, None]
+
+    for t in range(startInd, N):
+
+        x_t1 = A @ xt[:, t-1]
+
+        C = np.r_[
+            -y[t-lagA],
+            h_et[t-lagC]
+        ]
+
+        yhat[t] = C @ x_t1
+
+        Ry = C @ Rx_t1 @ C.T + Rw
+        Kt = Rx_t1 @ C.T / Ry
+
+        h_et[t] = y[t] - yhat[t]
+
+        xt[:, t] = x_t1 + Kt * h_et[t]
+
+        Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
+        Rx_t1 = A @ Rx_t @ A.T + Re
+        xStd[:, t] = np.sqrt(np.diag(Rx_t))
+
+    #########################
+
+        # k-step prediction made at time t, stored at the time it predicts
+        if t + k < N:
+            y_work = np.r_[y[:t+1], np.zeros(k)]
+            e_work = np.r_[h_et[:t+1], np.zeros(k)]
+            theta_t = xt[:, t].copy()
+            for k0 in range(1, k+1):
+                s = t + k0
+                Ck = np.r_[-y_work[s-lagA], e_work[s-lagC]]
+                y_work[s] = Ck @ theta_t
+            yhatk[t+k] = y_work[t+k]
+
+    return yhat, yhatk, xt, startInd, trueParams, xStd,k
+ 
+
+def Kalman_plot(valset, valstart, yhat, yhatk, xt, xStd,
+                trueParams, startInd, k, title=None):
+
+    N = len(valset)
+    originalInd = np.arange(N)
+    # Plot estimated parameters
+    plt.figure(figsize=(12, 6))
+
+    plotWithConf(originalInd,xt[:].T,1.96 * xStd[:].T,trueParams)
+    plt.axvline(x=valstart,color='red',linestyle=':',linewidth=1.5,label='Validation starts' )
+
+    plt.title('Estimated ARMA parameters with confidence intervals')
+    plt.xlabel('Original dataset index')
+    plt.ylabel('Parameter value')
+    plt.legend()
+    plt.show()
+
+
+    plt.figure(figsize=(12, 6))
+    plt.plot(originalInd,valset,label='Actual',color='green')
+    plt.plot(originalInd,yhat,label='One-step prediction')
+    plt.plot(originalInd,yhatk,label=f'ARMA {k}-step prediction',linestyle='--')
+    plt.axvline(x=valstart,color='red',linestyle=':',linewidth=1.5,label='Validation starts')
+    plt.title('ARMA predictions vs actual values')
+    plt.xlabel('Original dataset index')
+    plt.ylabel(title if title is not None else 'Value')
+    plt.legend()
+    plt.show()
+
+
 yhat, yhatk, xt, _, trueParams, xStd, k = KalmanARMA(val_wf1, A_star ,model.C, k=15)
 
 Kalman_plot(val_wf1, val1_start, yhat, yhatk, xt, xStd, trueParams=trueParams, startInd=0, k=k)
 
+
+
+def print_np(name, p):
+    vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
+    print(f"{name} = np.array([{vals}])")
+print_np("A", A_star)
+print_np("C", model.C)
+print("MEAN", mean)
 
 
 def evalute (valset, valset_start, valset_end):
