@@ -127,7 +127,7 @@ d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
 print(" Mean of the diff.data")
 test_mean(d_wf)
 plotACFnPACF(d_wf, noLags=450)
-A_free = np.array([1,1,1,1,1,1,1,1,1,1,1,1,1])        # start with AR(1) on the differenced data
+A_free = np.array([1,1,1,1,1,1,1,1])        # start with AR(1) on the differenced data
 C_free = np.array([1,0,0,0,0,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
 #C_free = np.array([1]+365*[0]+[1])
 res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
@@ -278,9 +278,6 @@ Kalman_plot(val_wf1, val1_start, yhat, yhatk, xt, xStd, trueParams=trueParams, s
 
 
 
-def print_np(name, p):
-    vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
-    print(f"{name} = np.array([{vals}])")
 print_np("A", A_star)
 print_np("C", model.C)
 print("MEAN", mean)

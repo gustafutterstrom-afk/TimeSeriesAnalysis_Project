@@ -331,7 +331,7 @@ def solutionC(p):
     mu_2 = BJmodel["x2_mean"]
 
     flow_path = KalmanBJ(
-        flow - mu_y, KA, KB, KD, KC, k, Rw=3.94, drift=1e-7, cache=state["flow"],
+        flow - mu_y, KA, KB, KD, KC, k, Rw=Rw, drift=1e-7, cache=state["flow"],
         inputs=(
             (KB, y_temp + mean_temp - mu_1, predicted_temp - mu_1),
             (KD, y_nbd - mu_2, predicted_nbd - mu_2),
