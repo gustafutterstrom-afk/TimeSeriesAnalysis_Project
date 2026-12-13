@@ -10,7 +10,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -38,14 +38,17 @@ sys.path.append(
 import tsa_lth.analysis
 import tsa_lth.modelling
 import tsa_lth.tests
+import PartC_inputmodel
 importlib.reload(tsa_lth.analysis)
 importlib.reload(tsa_lth.modelling)
 importlib.reload(tsa_lth.tests)
+importlib.reload(PartC_inputmodel)
 
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM, estimateBJ
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, datasplit
+from PartC_inputmodel import KalmanARMA, Kalman_plot
 
 def plot_data(data, title="", xlable="", ylable="", t=None):
     """Plot data against dates. Pass t (a slice of `dates`) when plotting a subset."""
@@ -172,6 +175,12 @@ print(f'ska stämma överen med ovan {sigma2}')
 _, sim_y = simulate_data(
     n=len(data), seed=42, A1=A_star, C=model.C, var_e=sigma2, bj=False, clipping = 100
 )
+
+yhat, yhatk, xt, _, trueParams, xStd, k = KalmanARMA(val_wf1, A_star ,model.C, k=15)
+
+Kalman_plot(val_wf1, val1_start, yhat, yhatk, xt, xStd, trueParams=trueParams, startInd=0, k=k)
+
+
 
 def evalute (valset, valset_start, valset_end):
     for k in (1,15,30):
