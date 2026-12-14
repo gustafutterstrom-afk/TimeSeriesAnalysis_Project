@@ -91,8 +91,8 @@ waterflowData = np.log(waterflowData)
 # ================ NO CHANGES ABOVE THIS LINE ========================
 
 ################## Cross-correlation####################
-#cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
-#cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
+cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
+cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
 
 temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
@@ -132,6 +132,24 @@ model.set_free_params(
 
 foundModel = model.fit(method='LS', verbose=0)
 foundModel.summary()
+
+# Estimated parameters
+theta = foundModel.params
+
+# Parameter standard errors
+std_errors = foundModel.std_errors
+
+# Observation noise variance
+Rw = np.var(foundModel.resid)
+
+# Full parameter covariance matrix
+Rx_t1 = Rw * foundModel.cov_matrix
+
+print("Parameters:", theta)
+print("Standard errors:", std_errors)
+print("Covariance matrix:\n", Rx_t1)
+print("Covariance shape:", Rx_t1.shape)
+print("Rw:", Rw)
 pzmap(a = foundModel.A, b=foundModel.C,return_val=True)
 
 etilde_final = foundModel.resid #samma som etilde i labben, kollade igår
@@ -338,7 +356,7 @@ np.savez(
     F1 = foundModel.F[0],
     F2 = foundModel.F[1],
     C = foundModel.C,
-    D = foundModel.D
+    D = foundModel.D,
 )
 
 def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
@@ -352,6 +370,9 @@ def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
         "y_mean": float(y_mean),
         "x1_mean": float(x1_mean),
         "x2_mean": float(x2_mean),
+        "Rx_t1": np.asarray(Rx_t1).tolist(),
+        "Rw": float(Rw)
+        
     }
 
     print("BJmodel = {")

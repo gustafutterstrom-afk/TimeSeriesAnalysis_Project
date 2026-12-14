@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = True  # True to show plots, False to hide them
+PLOT = False  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -56,12 +56,14 @@ val1_start =1757#1820-365
 val1_end = 1757+61#1880
 val2_start = val1_start+181#1940
 val2_end = val2_start+61#2000"""
+
 model_start = 0
 model_end = 1757
 val1_start =1757
 val1_end = val1_start+61
 val2_start = val1_start+181
 val2_end = val2_start+61
+N= model_end-model_start
 
 
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
@@ -109,7 +111,7 @@ print("means", test_mean1, test_mean)
 #eps_t = eps_t - eps_t.mean(); w_t1 = w_t1 - w_t1.mean()
 
 ############ Model order approximation BJ poly ###############
-cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=400, dataname1="wt_1", dataname2="eps") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
+cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=N//4, dataname1="Pre-whitened TempData", dataname2="WaterflowData") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 ##Below, we shouldn't reuse epst and wt
 
 
@@ -154,26 +156,147 @@ A1_free = np.array([False]) # AR(1) based on pacf
 model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A21_free, C1_free=C1_free, A1_free=A1_free )
 #model_ba2.set_free_params(B_free=B_free, F_free=A21_free, C_free=C1_free, D_free=A1_free)
 #model_ba2 = model_ba2.fit()
+# Estimated parameters
+theta = model_ba2.params
 
-etilde = model_ba2.resid #samma som etilde i labben, kollade igår
-#e = my_filter(model_ba2.C,model_ba2.D, etilde)
-# Acfnpacf later
-#acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
-print ("acf")
-#check_if_normal(acf_e[1:], which_test='J')
-print("pacf")
-#check_if_normal(pacf_e[1:], which_test='J')
-#print(len(etilde), len(w_t1)) 
-#whiteness_test(etilde, alpha=0.05)
+# Residual after removing the temperature contribution
+etilde_temperature = (
+    waterflow_model
+    - signal.lfilter(
+        model_ba2.B,
+        model_ba2.F,
+        temp_model
+    )
+)
 
+# Standard errors of estimated parameters
+std_errors = model_ba2.std_errs
+
+# Initial parameter covariance approximation
+Rx_t1 = np.diag(std_errors**2)
+
+# Observation noise variance
+Rw = np.var(model_ba2.resid)
+
+print("Parameters:", theta)
+print("Standard errors:", std_errors)
+print("Rx_t1:\n", Rx_t1)
+print("Rw:", Rw)
+
+# ========== Parameter confidence intervals ==========
+
+labels = [
+    f"{poly}[{lag}]"
+    for poly in "ABCDF"
+    for lag in np.flatnonzero(model_ba2.polys_free[poly])
+]
+
+ci = np.asarray(model_ba2.conf_ints)
+
+parameter_table = pd.DataFrame({
+    "Parameter": labels,
+    "Estimate": model_ba2.params,
+    "Std. error": model_ba2.std_errs,
+    "Lower 95%": ci[:, 0],
+    "Upper 95%": ci[:, 1],
+    "Significant": (ci[:, 0] > 0) | (ci[:, 1] < 0)
+})
+
+print("\nEstimated BJ parameters with 95% confidence intervals")
+print(parameter_table.to_string(index=False))
+
+# ========== Residual analysis ==========
+
+etilde = model_ba2.resid
+
+print("\nResidual diagnostics")
+print("Residual mean:", np.mean(etilde))
+print("Residual variance:", np.var(etilde))
+print("Number of residuals:", len(etilde))
+
+# Plot residuals
+plt.figure(figsize=(12, 4))
+plt.plot(etilde, linewidth=0.8)
+plt.axhline(0, color="red", linestyle="--")
+plt.title("Box-Jenkins model residuals")
+plt.xlabel("Time [days]")
+plt.ylabel("Residual")
+plt.grid(True)
+plt.tight_layout()
+plt.show()
+
+# ACF and PACF of residuals
+acf_e, pacf_e = plotACFnPACF(
+    etilde,
+    noLags=60,
+    return_val=True,
+    includeZeroLag=False,
+    titleStr="Box-Jenkins residuals"
+)
+
+# Statistical whiteness tests
+whiteness_test(etilde, alpha=0.05, K=24)
 
 #roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
-cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=400, dataname1="x", dataname2="etilde")
+#cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=400, dataname1="TempData", dataname2="e_tilde")
+# ========== Cross-correlation between input and residuals ==========
+
+# Align temperature and residuals by date
+x_aligned = temp_model[-len(etilde):]
+
+# Calculate CCF
+max_lag = 60
+
+lags, ccf_values = compute_ccf(
+    x_aligned,
+    etilde,
+    maxlag=max_lag
+)
+
+# Approximate 95% confidence limits
+confidence_limit = 2 / np.sqrt(len(etilde))
+
+# Identify coefficients outside confidence limits
+outside = np.abs(ccf_values) > confidence_limit
+
+print("\nCross-correlation diagnostics")
+print("Confidence limit:", confidence_limit)
+print("Lags outside limits:", lags[outside])
+print("CCF values:", ccf_values[outside])
+
+# Check current and past inputs separately
+causal = (lags >= 0) & outside
+
+print("Significant non-negative lags:", lags[causal])
+
+# Plot cross-correlation
+cross_corr_plot(
+    w_t=x_aligned,
+    eps_t=etilde,
+    max_lag=max_lag,
+    dataname1="Temperature",
+    dataname2="BJ residuals"
+)
+
+# ========== Prewhitened input vs BJ residuals ==========
+
+n = min(len(w_t1), len(etilde))
+
+w_aligned = w_t1[-n:]
+e_aligned = etilde[-n:]
+
+cross_corr_plot(
+    w_t=w_aligned,
+    eps_t=e_aligned,
+    max_lag=60,
+    dataname1="Prewhitened temperature",
+    dataname2="BJ residuals"
+)
 
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "tempBJ_model_input1.npz"),
-    errortilde=etilde,
+    errortilde=etilde_temperature,
     B11=model_ba2.B,
     A21=model_ba2.F,
     C11=model_ba2.C,
@@ -208,7 +331,7 @@ model_ba2.summary()
 #print(len(etilde), len(w_t1))   
 ##############################
 
-k =15                                    # How far ahead do we wish to predict.
+k =100                                # How far ahead do we wish to predict.
 
 pred_xk, _,_ = predict(val_temp1,TEMP_A,TEMP_C,k, cut = False)
 

@@ -72,11 +72,30 @@ with np.load(poly_path_temp_model) as fitted:
     A11 = np.asarray(fitted["A11"], dtype=float).ravel()
     etilde1 = np.asarray(fitted["errortilde"], dtype=float).ravel()
 
+from tools import rain_to_snowmelt
 
-#Load data from projectData26.mat
-dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
+dates, waterflowData, tempData, nbdData = load_data()
+
 nbdData = nbdData.copy()
 nbdData[nbdData == -1] = 0
+
+liquidData, snowReserve = rain_to_snowmelt(
+    tempData,
+    nbdData,
+    melt_factor=2.0
+)
+nbd_mean = np.mean(liquidData[model_start:model_end])
+
+liquid_model = datasplit(
+    liquidData,
+    start=model_start,
+    end=model_end,
+    mean_value=nbd_mean
+)
+#Load data from projectData26.mat
+#dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
+#nbdData = nbdData.copy()
+#nbdData[nbdData == -1] = 0
 waterflowData = np.log(waterflowData)
 
 # ================ NO CHANGES ABOVE THIS LINE ========================
@@ -136,7 +155,22 @@ A1_free = np.array([False]) # AR(1) based on pacf
 
 model_ba2= estimateBJ(waterflow_model, nbd_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A2_free, C1_free=C1_free, A1_free=A1_free)
 etilde2 = model_ba2.resid #samma som etilde i labben, kollade igår
+# Estimated parameters
+theta = model_ba2.params
 
+# Standard errors of estimated parameters
+std_errors = model_ba2.std_errs
+
+# Initial parameter covariance approximation
+Rx_t1 = np.diag(std_errors**2)
+
+# Observation noise variance
+Rw = np.var(model_ba2.resid)
+
+print("Parameters:", theta)
+print("Standard errors:", std_errors)
+print("Rx_t1:\n", Rx_t1)
+print("Rw:", Rw)
 
 #roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
 cross_corr_plot(w_t=nbd_model[len(model_ba2.B)-1:], eps_t=etilde2, max_lag=400, dataname1="x", dataname2="etilde")
@@ -149,7 +183,8 @@ np.savez(
     A21=model_ba2.F,
     C11=model_ba2.C,
     A11=model_ba2.D, 
-    model = model_ba2
+    model = model_ba2,
+    Rx_t1 = Rx_t1
     
 )
 
