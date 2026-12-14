@@ -7,8 +7,6 @@ import os
 import importlib
 import scipy.io
 import sys
-
-
 sys.path.append(
     os.path.join(
         os.path.dirname(os.path.abspath(__file__)),
@@ -17,7 +15,9 @@ sys.path.append(
         "TimeSeriesAnalysis-main",
     )
 )
-# Import and reload to get the latest changes
+import matplotlib# Import and reload to get the latest changes
+import pandas as pd
+import matplotlib.dates as mdates
 import tsa_lth.analysis
 import tsa_lth.modelling
 import tsa_lth.tests
@@ -30,16 +30,20 @@ importlib.reload(tsa_lth.tests)
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean
+from tools import simulate_data, cross_corr_plot, plot_data, my_filter,compute_ccf
 
-from tools import simulate_data, cross_corr_plot
 
-def compute_ccf(x, y, maxlag):
-    Cxy = np.correlate(y - np.mean(y), x - np.mean(x), mode='full')
-    Cxy = Cxy / (np.std(y) * np.std(x) * len(y))
-    lags = np.arange(-maxlag, maxlag + 1)
-    mid = len(Cxy) // 2
-    Cxy = Cxy[mid - maxlag:mid + maxlag + 1]
-    return lags, Cxy
+PLOT = False  # True to show plots, False to hide them
+if not PLOT:
+    matplotlib.use("Agg")
+
+if not PLOT:
+    def disabled_show(*args, **kwargs):
+        plt.close("all")
+
+    plt.show = disabled_show
+
+
 
 # =============Load  data==================
 data = os.path.join(os.path.dirname(os.path.abspath(__file__)), "projectData26.mat")
@@ -49,63 +53,39 @@ tempData = mat_data['tempData'].flatten()
 waterflowData = mat_data['waterflowData'].flatten()
 
 # Daily dates: day 1 = 1 Jan 1988 (same convention as tsa26_benchmark.py)
-import pandas as pd
-import matplotlib.dates as mdates
 dates = pd.date_range(start='1988-01-01', periods=len(waterflowData), freq='D')
  
-"""""
-print("Keys in .mat file:", mat_data.keys())
-print(len(nbdData))
-print(len(tempData))
-print(len(waterflowData))
-print(f"Data shape: {nbdData.shape}")
-"""""
-
-# ==========Plot the data=======
-def plot_data(data, title="", xlable="", ylable="", t=None):
-    """Plot data against dates. Pass t (a slice of `dates`) when plotting a subset."""
-    if t is None:
-        t = dates[:len(data)]
-    plt.figure(figsize=(12, 4))
-    plt.plot(t, data)
-    ax = plt.gca()
-    ax.xaxis.set_major_locator(mdates.YearLocator())
-    ax.xaxis.set_major_formatter(mdates.DateFormatter('%Y'))
-    ax.xaxis.set_minor_locator(mdates.MonthLocator())
-    plt.title(title)
-    plt.xlabel(xlable)
-    plt.ylabel(ylable)
-    plt.grid(True)
-    plt.tight_layout()
-    plt.show()
-    plt.close()
-
-def my_filter(A, C, y):
-    
-    e_hat = signal.lfilter(A, C, y)
-    na=len(A)-1
-    return e_hat[na:]
 
 ##===== Transform-split============= Only if varance increase or normplot is skew. 
-normplot(waterflowData, titleStr="untransformed data")
-plot_data(waterflowData, title="look for variance-välj transform")
-plot_data(tempData, title="look for variance-välj transform")
-"""lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
-print(lambda_max)
-plot_data(waterflowData)"""
+#normplot(waterflowData, titleStr="untransformed data")
+#plot_data(waterflowData, title="look for variance-välj transform")
+#lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
+#print(lambda_max)
+#plot_data(waterflowData)
+
+"""plot_data(waterflowData, title="Waterflow", xlable="years", ylable="m^3/s", t=dates)
+plot_data(tempData, title="Temperature", xlable="years", ylable="Celsius", t=dates)
+plot_data(nbdData,title="Precipitation", xlable="years", ylable="mm", t=dates)"""
+
 #normplot(waterflowData) Use this in the report to motivate why transform
 waterflowData= np.log(waterflowData)
 #normplot(waterflowData)
 
 
 ##===== Data-split=============
-model_start = 365 # 365
+"""model_start = 365 # 365
 model_end = 1820
 val1_start = 1820
 val1_end = 1880
 val2_start = 1940
-val2_end = 2000
+val2_end = 2000"""
 
+model_start = 180# 365
+model_end = 1757
+val1_start = 1757
+val1_end = val1_start+61
+val2_start = val1_start+182
+val2_end = val2_start+61
 
 def datasplit(start, end, mean_value):
     """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
@@ -118,7 +98,6 @@ plotACFnPACF(waterflowData)
 tacf(train_trimmed_wf,plotIt=True)
 plotACFnPACF(train_trimmed_wf)
 """
-
 # ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
 # The mean comes from the training part only and is used for ALL sets,  
 mean = np.mean(waterflowData[model_start:model_end])
@@ -152,9 +131,13 @@ d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
 print(" Mean of the diff.data")
 test_mean(d_wf)
 plotACFnPACF(d_wf, noLags=450)
-A_free = np.array([1,1,1,0,0,0,0,1])        # start with AR(1) on the differenced data
-C_free = np.array([1,0,0,0,0,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
-#C_free = np.array([1]+365*[0]+[1])
+#A_free = np.array([1,1,1,0,0,0,0,0])        # start with AR(1) on the differenced data
+#C_free = np.array([1,0,1]+364*[0]+[1,1,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
+
+A_free = np.array([1,1,0,0,0,1,0,0])        # start with AR(1) on the differenced data
+C_free = np.array([1,0,1]+362*[0]+[0,1,0])
+#C_free = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 1])
+#A_free = np.array([1.000000, 1, 1, 1, 0.000000, 0.000000, 0.000000, 1])
 res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
 
 check_if_normal(acf_est[1:],which_test='J') # check residuals, so you can trust the whitness test
@@ -300,13 +283,14 @@ def evalute (valset, valset_start, valset_end):
         print(f'  Amount predicted by the naive is             {(1 - var_naive/np.var(y_val, ddof=0))*100:5.2f}%')
 
 evalute(val_wf1, val1_start, val1_end)
-#evalute(val_wf2, val2_start, val2_end)
+evalute(val_wf2, val2_start, val2_end)
 
 # Save beside your modelling script.
 model_path = os.path.join(
     os.path.dirname(os.path.abspath(__file__)),
     "waterflow_model.npz",
 )
+
 
 np.savez(
     model_path,
@@ -316,7 +300,9 @@ np.savez(
 
 print("Saved model to:", model_path)
 
+print(np.asanyarray(A_star))
 
-
+print(np.asanyarray(model.C))
+print(mean)
 
 
