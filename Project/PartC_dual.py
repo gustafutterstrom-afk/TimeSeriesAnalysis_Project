@@ -7,11 +7,16 @@ import numpy as np
 from scipy.io import loadmat
 from scipy.signal import lfilter
 
-
+model_start = 0
+model_end = 1757
+val1_start =1757
+val1_end = val1_start+61
+val2_start = val1_start+181
+val2_end = val2_start+61
 # Exclusive row indices from the Part B scripts that produced the archives.
-BJ_TRAIN_END = 1455
+BJ_TRAIN_END = 1757
 INPUT_TRAIN_END = 1757
-WINDOWS = {"Validation 1": (1820, 1880), "Validation 2": (1940, 2000)}
+WINDOWS = {"Validation 1": (val1_start, val1_end), "Validation 2": (val2_start, val2_end)}
 HORIZONS = (1, 15, 30)
 SIGNALS = ("Water flow", "Temperature", "Precipitation")
 

@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -50,12 +50,19 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 0 # 365
-model_end = 1820-365
-val1_start = 1820-365
-val1_end = 1880
-val2_start = 1940
-val2_end = 2000
+"""model_start = 0 # 365
+model_end = 1757#1820-365
+val1_start =1757#1820-365
+val1_end = 1757+61#1880
+val2_start = val1_start+181#1940
+val2_end = val2_start+61#2000"""
+model_start = 0
+model_end = 1757
+val1_start =1757
+val1_end = val1_start+61
+val2_start = val1_start+181
+val2_end = val2_start+61
+
 
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 
@@ -106,7 +113,8 @@ cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=400, dataname1="wt_1", dataname2=
 ##Below, we shouldn't reuse epst and wt
 
 
-B_init = np.array([0]*5+[1]+[0]*33)
+B_init = np.array([0]*16+[1]+[0]*22)
+#B_init = np.array([0]*16+[1]+[0]*22)
 #B_init = np.array([0]*5+[1,1])
 A2_init = np.array([1,0]) #r=2
 
@@ -120,15 +128,19 @@ B_free[5] = True
 B_free[39] = False
 B_free[62] = True"""
 
-#B_free = np.array([False]*5+[True]*34)
 B_free = np.array([False]*39)
-B_free[5] = True
-B_free[20] = True
-#B_free[22] = True
-#B_free[29] = True
-#B_free[35] = True
-#B_free[37] = True
+#B_free = np.array([False]*16+[True]*23)
+B_free[16] = True
+B_free[30] = True
 B_free[38] = True
+
+"""B_free[32:39] = False
+B_free[31] = False
+B_free[17] = False
+B_free[18:25] = False
+B_free[37] = True
+B_free[22:30] = False
+B_free[26] = False"""
 A21_free = np.array([False, True])   
 
 #B_free = np.array([False,False,False, False, False, True])
@@ -146,13 +158,13 @@ model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1
 etilde = model_ba2.resid #samma som etilde i labben, kollade igår
 #e = my_filter(model_ba2.C,model_ba2.D, etilde)
 # Acfnpacf later
-acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
+#acf_e, pacf_e=plotACFnPACF(etilde,noLags=30, return_val=True)
 print ("acf")
-check_if_normal(acf_e[1:], which_test='J')
+#check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
-check_if_normal(pacf_e[1:], which_test='J')
+#check_if_normal(pacf_e[1:], which_test='J')
 #print(len(etilde), len(w_t1)) 
-whiteness_test(etilde, alpha=0.05)
+#whiteness_test(etilde, alpha=0.05)
 
 
 #roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)

@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -50,12 +50,12 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 0 # 365
-model_end = 1820-365
-val1_start = 1820-365
-val1_end = 1880
-val2_start = 1940
-val2_end = 2000
+model_start = 0
+model_end = 1757
+val1_start =1757
+val1_end = val1_start+61
+val2_start = val1_start+181
+val2_end = val2_start+61
 
 NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
 
@@ -112,16 +112,25 @@ whiteness_test(w_t2_al)
 cross_corr_plot(w_t=w_t2_al, eps_t=eps_t2, max_lag=400, dataname1="wt_2", dataname2="eps_t2") ##Should be wt and eps_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 #cross_corr_plot(w_t=w_t21, eps_t=eps_t2, max_lag=400, dataname1="wt_21", dataname2="eps_t2")
 
-B_init = np.array(4*[0]+[1]+17*[0]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
-#B_init = np.array(83*[0]+[1]+4*[0]) #s = 4
-A2_init = np.array([1,0]) #r=1
+B_init = np.array([0]+[1]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
+
+#B_init = np.array([0.0001]) #s = 4
+A2_init = np.array([1]) #r=1
 
 C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1])
 
-#B_free  = np.array(83*[False]+[True, True, True, True, True])
-B_free  = np.array(4*[False]+[True]+16*[False]+[True])
-A2_free = np.array([False, True])          
+B_free  = np.array([True,True])
+#B_free  = np.array(4*[False]+[True]*14)
+"""B_free[16] = False
+B_free[14] = False
+B_free[5] = False
+
+B_free[6:12] = False"""
+#B_free  = np.array([False])
+
+
+A2_free = np.array([False])          
 C1_free = np.array([False])                
 A1_free = np.array([False]) # AR(1) based on pacf
 
@@ -170,3 +179,26 @@ model_ba2.summary()
 #print(len(etilde), len(w_t1))   
 ##############################
 
+k =15                                    # How far ahead do we wish to predict.
+
+pred_xk, _,_ = predict(val_nbd1,NBD_A,NBD_C,k, cut = False)
+
+# Form the BJ prediction polynomials
+KA = np.convolve(model_ba2.D, model_ba2.F)
+KB = np.convolve(model_ba2.D, model_ba2.B)
+KC = np.convolve(model_ba2.F, model_ba2.C)
+
+Fy, Gy = polydiv(KC, KA, k)
+Fhh, Ghh = polydiv(np.convolve(Fy, KB), KC, k)
+#pzmap(Gy,KC)
+
+yhatk = signal.lfilter(Fhh, [1], pred_xk) + signal.lfilter(Ghh, KC, val_nbd1) + signal.lfilter(Gy, KC, val_wf1)
+
+plt.figure(figsize=(12, 6))
+plt.plot(np.exp(val_wf1+waterflow_mean), label='Output signal')
+plt.plot(np.exp(yhatk+waterflow_mean), label='Predicted output')
+plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=2, label='Prediction starts')
+plt.legend()
+plt.title(f'Predicted output signal, y_{{t+{k}|t}}')
+plt.grid(True)
+plt.show()

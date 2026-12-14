@@ -50,12 +50,12 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 0 # 365
-model_end = 1820-365
-val1_start = 1820-365
-val1_end = 1880
-val2_start = 1940
-val2_end = 2000
+model_start = 0
+model_end = 1757
+val1_start =1757
+val1_end = val1_start+61
+val2_start = val1_start+181
+val2_end = val2_start+61
 
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 
@@ -110,14 +110,14 @@ nbd_model = datasplit(nbdData,start= model_start, end = model_end, mean_value=nb
 val_nbd1 = datasplit(nbdData,start= model_start, end = val1_end, mean_value=nbd_mean)
 val_nbd2 = datasplit(nbdData,start= model_start, end = val2_end, mean_value=nbd_mean)
 
-B = [B11, B12] #s=4
+B = [B11, B12] #
 B_free1 = (np.asarray(B11) != 0).tolist()
 B_free2 = (np.asarray(B12) != 0).tolist()
-A2 = [A21, A22] # r=2
+A2 = [A21, A22] #
 A_free21=(np.asarray(A21) != 0).tolist()
 A_free22=(np.asarray(A22) != 0).tolist()
-A1 = [1,1,1]
-C1 = [1, 0,1]
+A1 = [1,1,0,0,0,0,0,0,0,0,0,0,1]#+[0]*353+[1]
+C1 = [1,0,1]
 
 x_multi = np.column_stack([temp_model, nbd_model])
 
@@ -125,13 +125,14 @@ model = MultiInputPEM(y=waterflow_model, x=x_multi, A=1, B=B, F=A2, C=C1, D=A1, 
 model.set_free_params(
     B_free=[B_free1,B_free2],
     F_free=[A_free21,A_free22],
-    C_free=[False, False, True],
-    D_free=[False, True, True]
+    D_free=[False, True, False,False,False,True,False,False,False,False,False,False,True],
+    C_free=[False, False, True]
+    
 )
-#C_free=[False, False, False, False, False, True],
 
 foundModel = model.fit(method='LS', verbose=0)
 foundModel.summary()
+pzmap(a = foundModel.A, b=foundModel.C,return_val=True)
 
 etilde_final = foundModel.resid #samma som etilde i labben, kollade igår
 acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=400, return_val=True, includeZeroLag= False)

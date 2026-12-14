@@ -27,6 +27,30 @@ importlib.reload(tsa_lth.tests)
 
 
 
+PLOT = False  # True to show plots, False to hide them
+
+import matplotlib
+
+if not PLOT:
+    matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+
+if not PLOT:
+    def disabled_show(*args, **kwargs):
+        plt.close("all")
+
+    plt.show = disabled_show
+
+sys.path.append(
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "..",
+        "TimeSeriesAnalysis-main",
+        "TimeSeriesAnalysis-main",
+    )
+)
+
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM
 from tsa_lth.tests import whiteness_test, check_if_normal, test_mean
@@ -99,12 +123,12 @@ waterflowData= np.log(waterflowData)
 
 
 ##===== Data-split=============
-model_start = 0 # 365
-model_end = 1820
-val1_start = 1820
-val1_end = 1880
-val2_start = 1940
-val2_end = 2000
+model_start = 0
+model_end = 1757
+val1_start =1757
+val1_end = val1_start+61
+val2_start = val1_start+181
+val2_end = val2_start+61
 
 
 def datasplit(start, end, mean_value):
@@ -153,7 +177,7 @@ d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
 print(" Mean of the diff.data")
 test_mean(d_wf)
 plotACFnPACF(d_wf, noLags=450)
-A_free = np.array([1,1,1,0,0,0,0,1])        # start with AR(1) on the differenced data
+A_free = np.array([1,1,1,0,0,0,0,1]+356*[0]+[0,0,1])        # start with AR(1) on the differenced data
 C_free = np.array([1,0,0,0,0,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
 #C_free = np.array([1]+365*[0]+[1])
 res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
@@ -309,6 +333,12 @@ model_path = os.path.join(
     "waterflow_model.npz",
 )
 
+def print_np(name, p):
+    vals = ", ".join(f"{c:.6f}" for c in np.asarray(p, dtype=float))
+    print(f"{name} = np.array([{vals}])")
+
+print_np("A", model.A)
+print_np("C", model.C)
 np.savez(
     model_path,
     A=np.asarray(model.A, dtype=float),
