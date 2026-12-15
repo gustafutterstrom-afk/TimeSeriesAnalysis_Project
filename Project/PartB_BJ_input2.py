@@ -117,6 +117,7 @@ whiteness_test(w_t2,alpha=0.05)
 eps_t2 = my_filter(
     NBD_A, NBD_C, etilde1
 )
+test_mean(eps_t2)
 
 def check_input(x, eps_t, dataname1="Input",
                 dataname2="Residual", max_lag=100):
@@ -149,7 +150,7 @@ check_input(
 
 #B_init = np.array([0]+[1]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
 
-"""B_init = np.array([0]*1+[1]+[0]*26) #s = 18
+B_init = np.array([0]*1+[1]+[0]*26) #s = 18
 B_init = np.array([1])
 A2_init = np.array([1,0,0]) #r=1
 
@@ -165,28 +166,24 @@ B_free[18:19] = False
 A2_free = np.array([False, True, True])        
 B_free[13:18] = False
 
-B_free  = np.array([True])
-"""
 
-B_init = np.array([0]*3+[1]+[0]*2) #s = 18 #s = 4 denna skall anvädas ifall vi inte har det stora lagget
+########Rätt version
+B_init = np.array([0]*3+[1]+[0]*2) #d = 3 #s = 3 denna skall anvädas ifall vi inte har det stora lagget
 B_free  = np.array([False,False,False, True, False,True])
 
 
 A2_init = np.array([1,0,0]) #r=1
-A2_free = np.array([False, True, True]) 
+A2_free = np.array([False, True, True])
+
 
 
 C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1])
 
+"""B_init = np.array(3*[0]+[True]*51)
+B_free  = np.array(3*[False]+[False]*50+ [True])"""
 
-#B_free  = np.array(4*[False]+[True]*14)
-"""B_free[16] = False
-B_free[14] = False
-B_free[5] = False
 
-B_free[6:12] = False"""
-#B_free  = np.array([False])
 
 
          
