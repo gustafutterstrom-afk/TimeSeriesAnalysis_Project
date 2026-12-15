@@ -13,8 +13,14 @@ import scipy.io
 import pandas as pd
 
 # Add path to tsa_lth library
-sys.path.append(os.path.abspath(os.path.join(os.getcwd(), '..', 'TimeSeriesAnalysis-main', 'TimeSeriesAnalysis-main')))
-
+sys.path.append(
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "..",
+        "TimeSeriesAnalysis-main",
+        "TimeSeriesAnalysis-main",
+    )
+)
 from tsa_lth.analysis import plotACFnPACF, normplot, pzmap, kovarians, xcorr
 from tsa_lth.modelling import estimateARMA, polydiv, estimateBJ, PEM
 from tsa_lth.tests import whiteness_test, check_if_normal
@@ -175,5 +181,12 @@ def rain_to_snowmelt(temp, rain, melt_factor=2.0, initial_snow=0.0):
 
     return liquid, reserve
 
+def ARMA(A_free,C_free,data, noLags=450):
+
+    model_s = estimateARMA(data, A=len(A_free)-1, C=len(C_free)-1,A_free=A_free,C_free=C_free, plot=False)
+    e_hat = my_filter(model_s.A, model_s.C, data)
+    model_s.summary()
+    acf_est,pacf=plotACFnPACF(e_hat, noLags = noLags, return_val=True, titleStr="Residuals")
+    return e_hat, model_s, acf_est
 
 # Example of Kalman filter

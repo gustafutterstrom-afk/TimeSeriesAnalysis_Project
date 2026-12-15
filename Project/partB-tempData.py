@@ -104,7 +104,7 @@ def my_filter(A, C, y):
 #========== Only if varance increase or normplot is skew. 
 
 #plot_data(waterflowData, title="look for variance-välj transform")
-plot_data(tempData, title=" TempData")
+#plot_data(tempData, title=" TempData")
 #lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
 #print(lambda_max)
 #normplot(tempData) #Use this in the report to motivate why transform
@@ -121,6 +121,12 @@ val1_end = val1_start+61
 val2_start = val1_start+182
 val2_end = val2_start+61
 
+"""model_start = 0 # 365
+model_end = 1820-365
+val1_start = 1820-365
+val1_end = 1880
+val2_start = 1940
+val2_end = 2000"""
 
 def datasplit(data,start, end, mean_value):
     """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
@@ -163,7 +169,7 @@ res=ARMA(A_free,C_free,train_trimmed_wf, noLags=450)
 res_check_white(res)"""
 
 
-plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF, we have a unit root?
+plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Temperature data") # SLOW DECAY ACF, DIFF, we have a unit root?
 print(f'N/4={len(train_trimmed_wf)//4}')
 #d_wf = my_filter(np.array([1]+364*[0]+[-1]), [1], train_trimmed_wf)   # y(t) - y(t-1) [1]+364*[0]+[-1]
 d_wf = train_trimmed_wf
@@ -175,18 +181,12 @@ print(" Mean of the diff.data")
 test_mean(d_wf)
 print(f'N/4={len(d_wf)//4}')
 plotACFnPACF(d_wf, noLags=450)
-A_free = np.zeros(157)
-A_free[0] = 1
+
 
 # Dessa kommer från differeinering med 1,-1
 #A_free[2] = 1
 #A_free[156] = 1
 ########
-
-### För års diff - som ger bättre resultat
-A_free = np.zeros(2)
-A_free[0] = 1
-A_free[1] = 1
 
 A_free=np.array([1.0, *np.zeros(364), -1, 1])
 A_free[0] = 1
@@ -255,6 +255,7 @@ sigma2= np.var(data-y_hat)
 print(f'ska stämma överen med ovan {sigma2}')
 
 def evalute (valset, valset_start, valset_end):
+    results = {}
     for k in (1,15,30):
         print(f'Prediction k={k}')
         y_hat, y,FK=predict(valset,A_star,model.C,k, cut = True)
@@ -380,11 +381,17 @@ def evalute (valset, valset_start, valset_end):
         print(f'  The model explains          {100*(1 - m_model/var_y):6.1f}% of the variance.')
         print(f'  The naive explains          {100*(1 - m_naive/var_y):6.1f}%')
         print(f'  The seasonal naive explains {100*(1 - m_season/var_y):6.1f}%')
-
-evalute(val_wf1, val1_start, val1_end)
+        results[k] = (m_model/var_y, m_naive/var_y, m_season/var_y)
+    return results
+    
+#evalute(val_wf1, val1_start, val1_end)
 #evalute(val_wf2, val2_start, val2_end)
-
-
+for name, (s, e) in {"val1": (val1_start, val1_end),
+                     "val2": (val2_start, val2_end)}.items():
+    r = evalute(val_wf1 if name == "val1" else val_wf2, s, e)
+    for k in (15, 30):
+        print(f"Temp & {name} & {r[k][0]:.3f} & {r[k][1]:.3f} \\\\  % k={k}")
+        
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "temperature_model.npz"),

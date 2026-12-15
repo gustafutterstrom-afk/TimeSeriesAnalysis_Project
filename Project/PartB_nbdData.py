@@ -211,13 +211,19 @@ check_stationarity(nbdData_wminus)
 test_mean(nbdData_wminus)
 
 ##===== Data-split=============
-model_start = 0 # 365
+"""model_start = 0 # 365
 model_end = 1757
 val1_start = 1757
 val1_end = val1_start+61
 val2_start = val1_start+182
-val2_end = val2_start+61
+val2_end = val2_start+61"""
 
+model_start = 0 # 365
+model_end = 1820-365
+val1_start = 1820-365
+val1_end = 1880
+val2_start = 1940
+val2_end = 2000
 
 def datasplit(data,start, end, mean_value):
     """Cut out [start:end] and subtract a given mean (new array, original untouched)."""

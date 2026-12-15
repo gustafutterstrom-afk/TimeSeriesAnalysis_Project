@@ -24,13 +24,10 @@ import tsa_lth.tests
 importlib.reload(tsa_lth.analysis)
 importlib.reload(tsa_lth.modelling)
 importlib.reload(tsa_lth.tests)
-
-
-
 from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred
 from tsa_lth.modelling import estimateARMA, polydiv, PEM
-from tsa_lth.tests import whiteness_test, check_if_normal, test_mean
-from tools import simulate_data, cross_corr_plot, plot_data, my_filter,compute_ccf
+from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
+from tools import simulate_data, cross_corr_plot, plot_data, my_filter,compute_ccf, datasplit, ARMA
 
 
 PLOT = False  # True to show plots, False to hide them
@@ -42,7 +39,6 @@ if not PLOT:
         plt.close("all")
 
     plt.show = disabled_show
-
 
 
 # =============Load  data==================
@@ -58,97 +54,59 @@ dates = pd.date_range(start='1988-01-01', periods=len(waterflowData), freq='D')
 
 ##===== Transform-split============= Only if varance increase or normplot is skew. 
 #normplot(waterflowData, titleStr="untransformed data")
-#plot_data(waterflowData, title="look for variance-välj transform")
 #lambda_max, offsetValue = box_cox(waterflowData, plotIt=True, transform=False)
 #print(lambda_max)
-#plot_data(waterflowData)
 
 """plot_data(waterflowData, title="Waterflow", xlable="years", ylable="m^3/s", t=dates)
 plot_data(tempData, title="Temperature", xlable="years", ylable="Celsius", t=dates)
 plot_data(nbdData,title="Precipitation", xlable="years", ylable="mm", t=dates)"""
 
-#normplot(waterflowData) Use this in the report to motivate why transform
-waterflowData= np.log(waterflowData)
-#normplot(waterflowData)
-
+waterflowData= np.log(waterflowData,)
+#normplot(waterflowData,titleStr="transformed data")
 
 ##===== Data-split=============
-"""model_start = 365 # 365
-model_end = 1820
-val1_start = 1820
-val1_end = 1880
-val2_start = 1940
-val2_end = 2000"""
 
-model_start = 180# 365
+model_start =365# 365
 model_end = 1757
 val1_start = 1757
 val1_end = val1_start+61
 val2_start = val1_start+182
 val2_end = val2_start+61
 
-def datasplit(start, end, mean_value):
-    """Cut out [start:end] and subtract a given mean (new array, original untouched)."""
-    return waterflowData[start:end] - mean_value
 
-"""
-plot_data(waterflowData)
-tacf(waterflowData,plotIt=True)
-plotACFnPACF(waterflowData)
-tacf(train_trimmed_wf,plotIt=True)
-plotACFnPACF(train_trimmed_wf)
-"""
 # ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
 # The mean comes from the training part only and is used for ALL sets,  
 mean = np.mean(waterflowData[model_start:model_end])
 mean = 0
-train_trimmed_wf = datasplit(start= model_start, end = model_end, mean_value=mean)
-val_wf1 = datasplit(start= model_start, end = val1_end, mean_value=mean)
-val_wf2 = datasplit(start = model_start, end = val2_end, mean_value=mean)
+train_trimmed_wf = datasplit(waterflowData,start= model_start, end = model_end, mean_value=mean)
+val_wf1 = datasplit(waterflowData,start= model_start, end = val1_end, mean_value=mean)
+val_wf2 = datasplit(waterflowData,start = model_start, end = val2_end, mean_value=mean)
 
+# =====TRAINING ====
 
-def ARMA(A_free,C_free,data, noLags=450):
-
-    model_s = estimateARMA(data, A=len(A_free)-1, C=len(C_free)-1,A_free=A_free,C_free=C_free, plot=False)
-    e_hat = my_filter(model_s.A, model_s.C, data)
-    model_s.summary()
-    acf_est,pacf=plotACFnPACF(e_hat, noLags = noLags, return_val=True, titleStr="Residuals")
-    return e_hat, model_s, acf_est
-
-
-# =====TRAINING - ARIMA;SARIMA?=====
-
-"""A_free = np.array([1,1,1]+363*[0]+[1,1,1]) #- funkar likta bra med 363 +[1,1]
-C_free = np.array([1,1,1])
-res=ARMA(A_free,C_free,train_trimmed_wf, noLags=450)
-res_check_white(res)"""
 
 plotACFnPACF(train_trimmed_wf, noLags=450, titleStr="Transformed Waterflow data") # SLOW DECAY ACF, DIFF, we have a unit root?
 
 d_wf = my_filter(np.array([1,-1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
-#plot_data(d_wf, title="Differenced training data", t=dates[model_start+1:model_end])
-#d_wf=my_filter(np.array([1]+365*[0]+[-1]), [1], d_wf)
 print(" Mean of the diff.data")
 test_mean(d_wf)
-plotACFnPACF(d_wf, noLags=450)
-#A_free = np.array([1,1,1,0,0,0,0,0])        # start with AR(1) on the differenced data
-#C_free = np.array([1,0,1]+364*[0]+[1,1,1]) # +363*[0]+[1] We can add this term, it is signifcant but does not make all better. 
+check_stationarity(d_wf)
+plotACFnPACF(d_wf, noLags=450,includeZeroLag=False)
 
-A_free = np.array([1,1,0,0,0,1,0,0])        # start with AR(1) on the differenced data
+#A_free = np.array([1,1,1,0,0,0,0,0])        
+#C_free = np.array([1,0,1]+364*[0]+[1,1,1]) 
+
+A_free = np.array([1,1,0,0,0,1,0,0])       
 C_free = np.array([1,0,1]+362*[0]+[0,1,0])
-#C_free = np.array([1.000000, 0.000000, 0.000000, 0.000000, 0.000000, 1])
-#A_free = np.array([1.000000, 1, 1, 1, 0.000000, 0.000000, 0.000000, 1])
-res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
 
+
+res, model, acf_est=ARMA(A_free,C_free,d_wf, noLags=450)
 check_if_normal(acf_est[1:],which_test='J') # check residuals, so you can trust the whitness test
-normplot(acf_est[1:], titleStr="Är acf koeff normala?") # A complement to the c
-plt.close()
+#normplot(acf_est[1:], titleStr="Är acf koeff normala?") # A complement to the c
 whiteness_test(res, alpha=0.05)
 model.summary()
 
-
 print(f'Residual varaince= {np.var(res)}') # Check the varaince
-
 plt.plot(res, label="Estimated residuals", alpha=0.7) # Check so the varaince is even
 plt.title(f"ARMA({len(A_free)-1},{len(C_free)-1}): estimated residuals")
 plt.xlabel("Time")
@@ -156,13 +114,10 @@ plt.ylabel("Amplitude")
 plt.legend()
 plt.grid()
 plt.show()
-
 #pzmap(model.C, model.A, show=False)
 
 
 ### =======Prediction==================####
-#A_star = np.convolve([1]+365*[0]+[-1], [1, -1])
-#A_star = np.convolve(model.A, A_star)
 A_star = np.convolve(model.A, [1, -1])
 print(A_star)
 def predict(data,A,C,k, cut = True):
@@ -174,14 +129,9 @@ def predict(data,A,C,k, cut = True):
         cut = 0
     return yhat_k[cut:],data[cut:], Fk
 
-
 y_hat, data, Fk = predict(train_trimmed_wf, A_star,model.C,1)
 sigma2= np.var(data-y_hat)
-print(f'ska stämma överen med ovan {sigma2}')
-
-_, sim_y = simulate_data(
-    n=len(data), seed=42, A1=A_star, C=model.C, var_e=sigma2, bj=False, clipping = 100
-)
+print(sigma2)
 
 def evalute (valset, valset_start, valset_end):
     for k in (1,15,30):
@@ -196,10 +146,11 @@ def evalute (valset, valset_start, valset_end):
         res_val = res[split:split + N_val]
         y_val   = y[split:split + N_val]
         assert len(res_val) == N_val                 # ADDED: sanity check
-       
+        test_ind = np.arange(valset_start-model_start, valset_end - model_start)
+
+        ynaive, var_naive,  e_naive  = naive_pred(valset,test_ind , k)# Last observed
 
         print(f'  mean of res: {np.mean(res_val):.3f} expected=0')
-
         # Q2: theoretical vs estimated variance
         theo_var = sigma2 * np.sum(FK**2)
         print(f'  theoretical var: {theo_var:.3f}   residual estimated var: {np.var(res_val):.3f}')
@@ -218,34 +169,37 @@ def evalute (valset, valset_start, valset_end):
         print(f'  outside CI: {outside:.1f}%  (expected ~5%)')
 
         # Q5: plots
-        # ADDED: one date per sample in y (predict() removed the first `cut` samples)
-        t = dates[model_start + cut : model_start + cut + len(y)]
+        t = np.arange(valset_start, valset_end)
+        # Only plot validation data
+        y_hat_val = y_hat[split:split + N_val]
 
         fig, ax = plt.subplots(2, 1, figsize=(14, 7))
-        ax[0].plot(t, np.exp(y + mean), label='Waterflow data')
-        ax[0].plot(t, np.exp(y_hat + mean), label=f'{k}-step prediction')
-        #ax[0].plot(t[60:], np.exp(sim_y), label='Waterflow data')
-        ax[0].fill_between(t, np.exp(y_hat + mean - c_t), np.exp(y_hat + mean + c_t),
-                           alpha=0.2, label='95% prediction interval')
-        ax[0].axvline(x=t[split], color='red', linestyle=':', label='Prediction starts')
-        ax[0].set_ylabel('Flow'); ax[0].legend(); ax[0].grid(True)
+        fig.suptitle(f'Waterflow validation predictions (k={k})', fontsize=14)
+        ax[0].plot(t, np.exp(y_val + mean), label='Waterflow data')
+        ax[0].plot(t, np.exp(ynaive + mean), label=f'{k}-step naive prediction')        
+        ax[0].plot(t, np.exp(y_hat_val + mean), label=f'{k}-step prediction')
+        ax[0].fill_between(
+            t,
+            np.exp(y_hat_val + mean - c_t),
+            np.exp(y_hat_val + mean + c_t),
+            alpha=0.2,
+            label='95% prediction interval'
+        )
+        ax[0].set_ylabel('Flow m^3 /s')
+        ax[0].legend()
+        ax[0].grid(True)
 
-        ax[1].plot(t, res, label='prediction error (log)')
-        ax[1].axhline(c_t, color='r', ls='--'); ax[1].axhline(-c_t, color='r', ls='--')
-        ax[1].axvline(x=t[split], color='red', linestyle=':')
-        ax[1].set_ylabel('Log error'); ax[1].legend(); ax[1].grid(True)
+        """ax[1].plot(t, res_val, label='prediction error (log)')
+        ax[1].axhline(c_t, color='r', ls='--')
+        ax[1].axhline(-c_t, color='r', ls='--')
+        ax[1].set_ylabel('Log error')
+        ax[1].legend()
+        ax[1].grid(True)"""
 
-        for a in ax:                                                 # ADDED: year ticks
-            a.xaxis.set_major_locator(mdates.YearLocator())
-            a.xaxis.set_major_formatter(mdates.DateFormatter('%Y'))
-            a.xaxis.set_minor_locator(mdates.MonthLocator())
+        for a in ax:
+            a.set_xlabel('Sample index')
         plt.tight_layout()
         plt.show()
-
-        # ADDED: normality of the validation errors (the CI assumes this)
-        print("normala residulaer, tror inte jag ska kolla på detta?: ")
-        normplot(res_val, titleStr="Residualer normala?") 
-        check_if_normal(res_val, which_test='J')
 
         if k ==1:
             print("whitness test for resdiduals, bara för K=1")
@@ -253,8 +207,9 @@ def evalute (valset, valset_start, valset_end):
             check_if_normal(acf_est[1:],which_test='J')
             normplot(acf_est[1:], titleStr="acf coeff normala")
             whiteness_test(res_val)
+            plotACFnPACF(res_val, noLags=15,includeZeroLag=False)
 
-        # CHANGED: res_val instead of res, so training errors are not mixed in
+
         lags, r = compute_ccf(res_val, res_val, maxlag=k + 10)
         plt.figure(figsize=(14, 3))
 
@@ -272,15 +227,25 @@ def evalute (valset, valset_start, valset_end):
             acf_est = acf(res_val, k + 20)            # needs `acf` imported, see below
             check_if_normal(acf_est[k:], which_test='D')
             normplot(acf_est[k:], titleStr='ACF coeff normala')
-        ### ========Naive =========
+        ### ======== Naive comparison (original domain) =========
+        ynaive_v = np.exp(ynaive + mean)
+        y_true = np.exp(y_val + mean)
+        y_model = np.exp(y_hat_val + mean)
+        e_model = y_true - y_model
+        e_naive_v = y_true - ynaive_v
+        var_y = np.var(y_true)
 
-        test_ind = np.arange(valset_start, valset_end)
-        _, var_naive,  e_naive  = naive_pred(waterflowData, test_ind, k)
-        _, var_season, e_season = naive_pred(waterflowData, test_ind, k, season_k=365)
-        print(f'  var model: {np.var(res_val):.4f} | naive: {var_naive:.4f} | seasonal naive: {var_season:.4f}')
-        print(f'  ratio model/naive: {np.var(res_val)/var_naive:.2f}   model/seasonal: {np.var(res_val)/var_season:.2f}')
-        print(f'  The model explains {100*(1-np.var(res_val, ddof=0)/np.var(y_val, ddof=0)):.1f}% of the variance.')
-        print(f'  Amount predicted by the naive is             {(1 - var_naive/np.var(y_val, ddof=0))*100:5.2f}%')
+        # Variance of prediction errors
+        v_model = np.var(e_model)
+        v_naive = np.var(e_naive_v)
+
+        # MSE
+        m_model = np.mean(e_model**2)
+        m_naive = np.mean(e_naive_v**2)
+
+        print(f'  Error variance model: {v_model:.4f} | naive: {v_naive:.4f}')
+        print(f'  MSE model: {m_model:.4f} | naive: {m_naive:.4f}')
+        print(f'  NMSE model: {m_model/var_y:.3f} | naive: {m_naive/var_y:.3f}')
 
 evalute(val_wf1, val1_start, val1_end)
 evalute(val_wf2, val2_start, val2_end)
@@ -291,7 +256,6 @@ model_path = os.path.join(
     "waterflow_model.npz",
 )
 
-
 np.savez(
     model_path,
     A=np.asarray(model.A, dtype=float),
@@ -300,9 +264,6 @@ np.savez(
 
 print("Saved model to:", model_path)
 
-print(np.asanyarray(A_star))
-
-print(np.asanyarray(model.C))
 print(mean)
 
 

@@ -50,12 +50,19 @@ from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stat
 from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
 
 ##===== Data-split=============
-model_start = 365 # 365
+"""model_start = 365 # 365
 model_end = 1820-365
 val1_start = 1820-365
 val1_end = 1880
 val2_start = 1940
-val2_end = 2000
+val2_end = 2000"""
+
+model_start = 0 # 365
+model_end = 1757
+val1_start = 1757
+val1_end = val1_start+61
+val2_start = val1_start+182
+val2_end = val2_start+61
 
 TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 
