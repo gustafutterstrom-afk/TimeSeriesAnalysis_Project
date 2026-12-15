@@ -238,7 +238,6 @@ plt.show()
 ### =======Prediction==================####
 
 #A_star = np.convolve(model.A,[1]+364*[0]+[-1] )# [1]+364*[0]+[-1]
-A_star = model.A
 
 def predict(data,A,C,k, cut = True):
     Fk,Gk = polydiv(C,A,k)
@@ -250,14 +249,14 @@ def predict(data,A,C,k, cut = True):
     return yhat_k[cut:],data[cut:], Fk
 
 
-y_hat, data, Fk = predict(train_trimmed_wf, A_star,model.C,1)
+y_hat, data, Fk = predict(train_trimmed_wf, model.A,model.C,1)
 sigma2= np.var(data-y_hat)
 print(f'ska stämma överen med ovan {sigma2}')
 
 def evalute (valset, valset_start, valset_end):
     for k in (1,15,30):
         print(f'Prediction k={k}')
-        y_hat, y,FK=predict(valset,A_star,model.C,k, cut = True)
+        y_hat, y,FK=predict(valset,model.A,model.C,k, cut = True)
         res = (y-y_hat)
         print(y_hat[:-15],len(y_hat))
         print(y[:-15],len(y))
@@ -388,7 +387,7 @@ evalute(val_wf1, val1_start, val1_end)
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
                  "temperature_model.npz"),
-    A_star=A_star,
+    A_star=model.A,
     C=model.C,
     mean=float(mean),
 )

@@ -52,7 +52,7 @@ temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
 nbdData = nbdData.copy()
 nbdData[nbdData == -1] = 0
-nbd_mean=0
+nbd_mean=np.mean(nbdData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData, start=model_start, end=model_end, mean_value=waterflow_mean)
 val_wf1 = datasplit(waterflowData, start=model_start, end=val1_end, mean_value=waterflow_mean)

@@ -154,47 +154,6 @@ plot_data(tempData, title=" TempData")
 liquid, _ = rain_to_snowmelt(temp=tempData, rain= nbdData_wminus) 
 plot_data(data=nbdData_wminus, data2=liquid, title="Liquid")
 
-"""# Find consecutive runs of missing values
-d = np.diff(np.concatenate(([0], missing.astype(int), [0])))
-
-starts = np.where(d == 1)[0]
-ends = np.where(d == -1)[0] - 1
-
-run_lengths = ends - starts + 1
-
-print("Number of gaps:", len(run_lengths))
-print("Longest gap:", run_lengths.max() if len(run_lengths) else 0)
-print("Gap lengths:", run_lengths)
-
-df = pd.DataFrame({'missing': missing, 'month': dates.month}, index=dates)
-
-# 1. % missing per calendar month (all years pooled)
-by_month = df.groupby('month')['missing'].mean() * 100
-print(by_month.round(1))
-
-# 2. % missing per year-month
-by_ym = df['missing'].groupby(df.index.to_period('M')).mean() * 100
-
-# 4. Plots
-fig, ax = plt.subplots(3, 1, figsize=(12, 9))
-
-ax[0].plot(dates, missing.astype(int), drawstyle='steps')
-ax[0].set_title('Missing days (1 = missing)')
-
-ax[1].bar(by_month.index, by_month.values)
-ax[1].set_xticks(range(1, 13))
-ax[1].set_xlabel('Month')
-ax[1].set_title('% missing per calendar month')
-
-ax[2].bar(range(len(by_ym)), by_ym.values)
-ax[2].set_xticks(range(0, len(by_ym), 6))
-ax[2].set_xticklabels([str(x) for x in by_ym.index[::6]], rotation=45)
-ax[2].set_title('% missing per year-month')
-
-plt.tight_layout()
-plt.show()
-
-print(nbdData[:50])          # first 50 values"""
 
 lambda_max, offsetValue = box_cox(nbdData_wminus, plotIt=True, transform=False)
 #print(lambda_max)
@@ -234,7 +193,6 @@ plotACFnPACF(train_trimmed_wf)
 # ======Remove the mean of the data =======     NOT NEEDED IF DIFFERENTIAING 
 # The mean comes from the training part only and is used for ALL sets,  
 mean = np.mean(nbdData_wminus[model_start:model_end])
-mean = 0
 train_trimmed_wf = datasplit(nbdData_wminus,start= model_start, end = model_end, mean_value=mean)
 val_wf1 = datasplit(nbdData_wminus,start= model_start, end = val1_end, mean_value=mean)
 val_wf2 = datasplit(nbdData_wminus,start = model_start, end = val2_end, mean_value=mean)
@@ -290,6 +248,7 @@ check_if_normal(acf_est[1:],which_test='J') # check residuals, so you can trust 
 normplot(acf_est[1:], titleStr="Är acf koeff normala?") # A complement to the c
 plt.close()
 whiteness_test(res, alpha=0.05)
+print("#######################")
 model.summary()
 
 
@@ -407,7 +366,8 @@ def evalute (valset, valset_start, valset_end):
             whiteness_test(res_val)
 
         # CHANGED: res_val instead of res, so training errors are not mixed in
-        lags, r = compute_ccf(res_val, res_val, maxlag=k + 10)
+        lags, r = compute_ccf(res_val, res_val, 
+        maxlag=k + 10)
         plt.figure(figsize=(14, 3))
 
         plt.stem(lags, r)
@@ -475,32 +435,3 @@ def print_np(name, p):
 print_np("A", model.A)
 print_np("C", model.C)
 print("MEAN", mean)
-"""
-
-A_free = np.array([1, 1, 1] + 362*[0] + [1,1])   # a1, a2, a365 free
-C_free = np.array([1, 1])
-resS = ARMA(A_free, C_free, train_trimmed_wf)
-res_check_white(resS)
-
-d_wf = my_filter(np.array([1, -1]), [1], train_trimmed_wf)   # y(t) - y(t-1)
-A_free = np.array([1, 1])        # start with AR(1) on the differenced data
-C_free = np.array([1, 1])
-
-#A_free = np.array([1,1])
-res=ARMA(A_free,C_free,d_wf, noLags=450)
-
-res_check_white(res)
-
-##===== SARIMA======
-
-A_free=np.array([1,1])
-C_free=np.array([1,1]+362*[0]+[1,1,1])
-C_free1=np.array([1,1])
-A365= np.array([1]+364*[0]+[1,1])# Should be -1 to remove
-#A = np.array([1,1,1])
-#A_star = np.convolve(A365, A)
-deseason_wf_train= my_filter(A365,[1],train_trimmed_wf)
-resS=ARMA(A_free,C_free,deseason_wf_train)
-res_check_white(resS)
-#model_s.summary()
-"""

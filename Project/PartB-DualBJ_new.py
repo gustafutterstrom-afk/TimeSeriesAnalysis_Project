@@ -91,12 +91,12 @@ waterflowData = np.log(waterflowData)
 # ================ NO CHANGES ABOVE THIS LINE ========================
 
 ################## Cross-correlation####################
-cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
-cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
+#cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
+#cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
 
 temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
-nbd_mean = 0 #np.mean(nbdData[model_start:model_end])
+nbd_mean = np.mean(nbdData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData,start= model_start, end = model_end, mean_value=waterflow_mean)
 val_wf1 = datasplit(waterflowData,start= model_start, end = val1_end, mean_value=waterflow_mean)
@@ -116,7 +116,9 @@ B_free2 = (np.asarray(B12) != 0).tolist()
 A2 = [A21, A22] #
 A_free21=(np.asarray(A21) != 0).tolist()
 A_free22=(np.asarray(A22) != 0).tolist()
-A1 = [1,1,0,0,0,0,0,0,0,0,0,0,1]#+[0]*353+[1]
+#A1 = [1,1,0,0,0,0,0,0,0,0,0,0,1]#+[0]*353+[1]
+#C1 = [1,0,1]
+A1 = [1,1,1,0,0,1,0,0,0,0,0,0,1]#+[0]*353+[1]
 C1 = [1,0,1]
 
 x_multi = np.column_stack([temp_model, nbd_model])
@@ -125,7 +127,7 @@ model = MultiInputPEM(y=waterflow_model, x=x_multi, A=1, B=B, F=A2, C=C1, D=A1, 
 model.set_free_params(
     B_free=[B_free1,B_free2],
     F_free=[A_free21,A_free22],
-    D_free=[False, True, False,False,False,True,False,False,False,False,False,False,True],
+    D_free=[False, True, True, False, False,True, False, False,False, False,False, False,True],
     C_free=[False, False, True]
     
 )
@@ -196,8 +198,8 @@ axes[0].set_xlim([100, val1_end+10])
 axes[0].set_title(f'{k}-step predictions of x_1(t)')
 axes[0].legend(loc='upper left')
 
-axes[1].plot(nbd_model, label='x_2(t)')
-axes[1].plot(xhatk2+nbd_mean, label='Predicted data')
+axes[1].plot(val_nbd1+nbd_mean, label='x_2(t)')
+axes[1].plot(xhatk2, label='Predicted data')
 axes[1].axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
 axes[0].set_xlim([100, val1_end+10])
 axes[1].set_title(f'{k}-step predictions of x_2(t)')

@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = False  # True to show plots, False to hide them
+PLOT = True  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -71,6 +71,7 @@ TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
 with np.load(TEMP_MODEL_PATH) as fitted:
     TEMP_A = np.asarray(fitted["A_star"], dtype=float).ravel()
     TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
+    temp_mean = float(fitted["mean"])
 
 #Load data from projectData26.mat
 dates, waterflowData, tempData, nbdData = load_data()  # Load the data into global variables: waterflowData, tempData, nbdData, dates
@@ -82,7 +83,7 @@ waterflowData= np.log(waterflowData)
 #cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
 #cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
 
-temp_mean = np.mean(tempData[model_start:model_end])
+
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
 
 waterflow_model = datasplit(waterflowData,start= model_start, end = model_end, mean_value=waterflow_mean)
@@ -100,10 +101,10 @@ waterflow_model = waterflow_model[len(np.array([1]+364*[0]+[-1]))-1:]"""
 #print(f"Length of waterflow_model: {len(waterflow_model)}, Length of temp_model: {len(temp_model)}")
 
 ############# Data filtration ##############
-eps_t = signal.lfilter(TEMP_A, TEMP_C, waterflow_model)
-w_t1 = signal.lfilter(TEMP_A, TEMP_C, temp_model)
-eps_t = eps_t[len(TEMP_A):]                  # Remove some more samples given the ringing (this is much more than needed).
-w_t1 = w_t1[len(TEMP_A):]
+eps_t = my_filter(TEMP_A, TEMP_C, waterflow_model)
+w_t1 = my_filter(TEMP_A, TEMP_C, temp_model)
+
+print("#########################")
 whiteness_test(w_t1)
 
 test_mean1, test_mean = np.mean(eps_t), np.mean(w_t1)
@@ -114,44 +115,23 @@ print("means", test_mean1, test_mean)
 cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=N//4, dataname1="Pre-whitened TempData", dataname2="WaterflowData") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 ##Below, we shouldn't reuse epst and wt
 
-
 B_init = np.array([0]*16+[1]+[0]*22)
-#B_init = np.array([0]*16+[1]+[0]*22)
-#B_init = np.array([0]*5+[1,1])
-A2_init = np.array([1,0]) #r=2
-
-C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
-A1_init = np.array([1])
-
-
-"""B_free  = np.zeros(63, dtype=bool)
-B_free[0] = True
-B_free[5] = True
-B_free[39] = False
-B_free[62] = True"""
+A2_init = np.array([1,0,0]) #r=2
 
 B_free = np.array([False]*39)
-#B_free = np.array([False]*16+[True]*23)
+
 B_free[16] = True
 B_free[30] = True
 B_free[38] = True
 
-"""B_free[32:39] = False
-B_free[31] = False
-B_free[17] = False
-B_free[18:25] = False
-B_free[37] = True
-B_free[22:30] = False
-B_free[26] = False"""
-A21_free = np.array([False, True])   
+A21_free = np.array([False, True, True]) 
 
-#B_free = np.array([False,False,False, False, False, True])
-#A21_free = np.array([True])   
-#C1_free = np.array([False, True, True])                
-#A1_free = np.array([False, True, True, True, True]) # AR(1) based on pacf
-
+C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
+A1_init = np.array([1])
 C1_free = np.array([False])                
 A1_free = np.array([False]) # AR(1) based on pacf
+
+
 
 model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A21_free, C1_free=C1_free, A1_free=A1_free )
 #model_ba2.set_free_params(B_free=B_free, F_free=A21_free, C_free=C1_free, D_free=A1_free)
@@ -228,7 +208,7 @@ plt.show()
 # ACF and PACF of residuals
 acf_e, pacf_e = plotACFnPACF(
     etilde,
-    noLags=60,
+    noLags=400,
     return_val=True,
     includeZeroLag=False,
     titleStr="Box-Jenkins residuals"
@@ -245,12 +225,10 @@ whiteness_test(etilde, alpha=0.05, K=24)
 x_aligned = temp_model[-len(etilde):]
 
 # Calculate CCF
-max_lag = 60
-
 lags, ccf_values = compute_ccf(
     x_aligned,
     etilde,
-    maxlag=max_lag
+    maxlag=400
 )
 
 # Approximate 95% confidence limits
@@ -273,23 +251,8 @@ print("Significant non-negative lags:", lags[causal])
 cross_corr_plot(
     w_t=x_aligned,
     eps_t=etilde,
-    max_lag=max_lag,
+    max_lag=400,
     dataname1="Temperature",
-    dataname2="BJ residuals"
-)
-
-# ========== Prewhitened input vs BJ residuals ==========
-
-n = min(len(w_t1), len(etilde))
-
-w_aligned = w_t1[-n:]
-e_aligned = etilde[-n:]
-
-cross_corr_plot(
-    w_t=w_aligned,
-    eps_t=e_aligned,
-    max_lag=60,
-    dataname1="Prewhitened temperature",
     dataname2="BJ residuals"
 )
 
@@ -301,7 +264,8 @@ np.savez(
     A21=model_ba2.F,
     C11=model_ba2.C,
     A11=model_ba2.D, 
-    model = model_ba2
+    model = model_ba2,
+    temp_mean = temp_mean
     
 )
 
@@ -331,7 +295,7 @@ model_ba2.summary()
 #print(len(etilde), len(w_t1))   
 ##############################
 
-k =100                                # How far ahead do we wish to predict.
+k =1                                # How far ahead do we wish to predict.
 
 pred_xk, _,_ = predict(val_temp1,TEMP_A,TEMP_C,k, cut = False)
 
