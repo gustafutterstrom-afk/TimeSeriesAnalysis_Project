@@ -165,7 +165,7 @@ def KalmanBJ(y, x1, x2, KA, KB, KD, KC, k,
     # Covariance matrices
     Rx_t1 = covariance_scale * Rx_initial
 
-    alpha = 1e-10
+    alpha = 1e-8
     Re = alpha * np.diag(np.diag(Rx_t1))
     
 
@@ -180,7 +180,6 @@ def KalmanBJ(y, x1, x2, KA, KB, KD, KC, k,
     )
 
     startInd = max_lag
-
     h_et[:startInd] = (
     lfilter(KA, KC, y[:startInd])
     - lfilter(KB, KC, x1[:startInd])
@@ -441,7 +440,6 @@ def solutionC(p):
     predicted_temp,
     predicted_nbd,
     Rw=Rw,
-    drift=1e-16,
     )
     #return [float(flow_path[-1] + mu_y),predicted_temp,predicted_nbd]
     return [np.exp(float(flow_path[-1] + mean_waterflow)), float(predicted_temp[-1]+ mean_temp), float(predicted_nbd[-1]+mean_nbd)]

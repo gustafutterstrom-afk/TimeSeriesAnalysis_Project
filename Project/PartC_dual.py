@@ -6,6 +6,20 @@ import matplotlib.dates as mdates
 from scipy.io import loadmat
 from scipy.signal import lfilter
 
+from examplePython import submission_file as sub
+
+KalmanARMA = sub.KalmanARMA
+model = sub.BJmodel.copy()
+
+temp_mean = model["x1_mean"]
+nbd_mean = model["x2_mean"]
+waterflow_mean = model["y_mean"]
+
+B1, B2, F1, F2, C, D = (
+    np.array(model[name], dtype=float)
+    for name in ("B1", "B2", "F1", "F2", "C", "D")
+)
+
 # Same validation indices as the pasted script (end excluded).
 model_end = 1757
 val1_start = 1757
@@ -20,23 +34,11 @@ p0_input = 1e-4
 p0_flow = 1e-16
 
 # Coefficients and centring constants copied from the submission.
-temp_mean = 7.5349459305634605
-nbd_mean = 1.4007398975526468
-waterflow_mean = 2.810166319736311  # mean of log(flow)
 TEMP_A = np.array([1., -.75874529, 0., -.08826566, *np.zeros(361), -.42230147, .2631629])
 TEMP_C = np.array([1., 0., 0., -.11223741, *np.zeros(361), -.38573186, 0.])
 NBD_A = np.array([1., -1.074509, .124081])
 NBD_C = np.array([1., -.912547, 0.])
 
-B1 = np.zeros(39)
-B1[[16, 30, 38]] = [-.0018661273280992756, -.0006541024307905796, -.00338080738434556]
-B2 = np.array([0., 0., 0., .004535915530345326, 0., -.00451852666238368])
-F1 = np.array([1., -.4426459978711339, -.5045107814119614])
-F2 = np.array([1., -1.9940937522500033, .9940960150066649])
-C = np.array([1., 0., -.12620955887000931])
-D = np.zeros(13)
-D[[0, 1, 2, 5, 12]] = [1., -.9433065395773843, .015120895842752715,
-                         -.07627482711532636, .031845831628500194]
 
 # Model simplification
 codeVersion = 1
@@ -57,6 +59,26 @@ elif codeVersion == 4:
 
 elif codeVersion == 5:
     B1[38] = 0
+
+model.update(B1=B1, B2=B2, F1=F1, F2=F2, C=C, D=D)
+
+active = np.r_[
+    B1[[16, 30, 38]],
+    B2[[3, 5]],
+    F1[[1, 2]],
+    F2[[1, 2]],
+    C[2],
+    D[[1, 2, 5, 12]]
+] != 0
+
+P_B = np.array(model["Rx_t1"], dtype=float)
+
+P_B[~active, :] = 0
+P_B[:, ~active] = 0
+
+model["Rx_t1"] = P_B
+
+Rx_initial = sub.initial_covariance(model)
 
 KA = np.convolve(np.convolve(D, F1), F2)
 KB = np.convolve(np.convolve(D, B1), F2)
@@ -119,9 +141,14 @@ def KalmanDualBJ(y, x1, x2, x1_future, x2_future, k):
     xStd = np.full_like(xt, np.nan)
 
     # Covariance matrices
-    Rw = 3.04
+    """Rw = 3.04
     Re = q_flow * np.eye(noPar)
-    Rx_t1 = p0_flow * np.eye(noPar)
+    Rx_t1 = p0_flow * np.eye(noPar)"""
+    Rw = model["Rw"]
+
+    Rx_t1 = sub.covariance_scale * Rx_initial
+
+    Re = 1e-8 * np.diag(np.diag(Rx_t1))
 
     # Initialize parameter estimates
     startInd = max(lagA.max(), lagB.max(), lagD.max(), lagC.max())
@@ -260,16 +287,16 @@ if __name__ == "__main__":
                     f"  {model:8.4f}  {naive:8.4f}"
                 )
 
-    # Monti test on one-step validation errors, in original units.
+    # Monti test of one-step errors in original units (Table 9).
     from scipy.stats import chi2
     from statsmodels.tsa.stattools import pacf_yw
     from statsmodels.graphics.tsaplots import plot_acf
 
     lags = np.arange(1, 25)
-    limit = chi2.ppf(0.95, len(lags))
+    critical = chi2.ppf(0.95, len(lags))
     failed = []
-    print(f"\nMonti Q(24), 5% critical value = {limit:.4f}  (* failed)")
-    print("Signal           V1 Kalman   V1 Naive  V2 Kalman   V2 Naive")
+    print(f"\nMonti Q(24), 5% critical value = {critical:.4f}  (* failed)")
+    print(f"{'Signal':<15}{'V1 Kalman':>12}{'V1 Naive':>12}{'V2 Kalman':>12}{'V2 Naive':>12}")
 
     for name, obs, pred in signals:
         print(f"{name:<15}", end="")
@@ -278,24 +305,28 @@ if __name__ == "__main__":
             for method, forecast in [("Kalman", pred[idx, 0]), ("Naive", obs[idx-1])]:
                 error = obs[idx] - forecast
                 n = len(error)
-                r = pacf_yw(error, nlags=24, method="mle")[1:]
+                if not np.all(np.isfinite(error)) or np.var(error) == 0:
+                    raise ValueError(f"Invalid one-step errors for {name}, V{v}, {method}")
+                # The Monti statistic uses partial autocorrelations at lags 1 to 24.
+                r = pacf_yw(error, nlags=len(lags), method="mle")[1:]
                 Q = n * (n + 2) * np.sum(r**2 / (n - lags))
-                print(f"{Q:10.4f}{'*' if Q > limit else ' '}", end="")
-                if Q > limit:
-                    failed.append((f"V{v}  |  {name}  |  {method}  |  Q = {Q:.2f}", error))
+                print(f"{Q:11.4f}{'*' if Q > critical else ' '}", end="")
+                if Q > critical:
+                    failed.append((f"V{v}   {name}, {method}   (Q = {Q:.2f})", error))
         print()
 
-    # Plot the ordinary ACF only for rejected series.
+    # Plot the ordinary ACF only for rejected cases.
     if failed:
-        fig, axes = plt.subplots(len(failed), 1, figsize=(9, 2.5*len(failed)),
-                                 layout="constrained")
-        for ax, (title, error) in zip(np.atleast_1d(axes), failed):
-            plot_acf(error, ax=ax, lags=24, zero=False, bartlett_confint=False, title=title)
-            ax.set_ylabel("ACF")
-            ax.set_xticks([1, 4, 8, 12, 16, 20, 24])
-        np.atleast_1d(axes)[-1].set_xlabel("Lag (days)")
-
-
+        cols = min(2, len(failed))
+        rows = (len(failed) + cols - 1) // cols
+        fig_acf, axes_acf = plt.subplots(rows, cols, figsize=(5.5*cols, 2.8*rows),
+                                         squeeze=False, layout="constrained")
+        for ax, (title, error) in zip(axes_acf.flat, failed):
+            plot_acf(error, ax=ax, lags=len(lags), zero=False,
+                     bartlett_confint=False, title=title)
+            ax.set(xlabel="Lag (days)", ylabel="ACF", xticks=[1, 4, 8, 12, 16, 20, 24])
+        for ax in axes_acf.ravel()[len(failed):]:
+            ax.set_visible(False)
 
 
     # One figure. The naive forecast is the last observed flow at the origin.
