@@ -115,27 +115,26 @@ print("means", test_mean1, test_mean)
 cross_corr_plot(w_t=w_t1, eps_t=eps_t, max_lag=N//4, dataname1="Pre-whitened TempData", dataname2="WaterflowData") ##Should be xt_1 and y_t, also assumes m_x, m_y are 0 to be able to see estimater of modelorder for h(k) in ccf
 ##Below, we shouldn't reuse epst and wt
 
-B_init = np.array([0]*16+[1]+[0]*22)
+B_init = np.array([0]*16+[1]+[0]*22) #d = 16, s = 22
 A2_init = np.array([1,0,0]) #r=2
 
 B_free = np.array([False]*39)
 
+#Only using a few limited parameters
 B_free[16] = True
 B_free[30] = True
 B_free[38] = True
 
 A21_free = np.array([False, True, True]) 
 
-C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
+C1_init = np.array([1]) 
 A1_init = np.array([1])
 C1_free = np.array([False])                
-A1_free = np.array([False]) # AR(1) based on pacf
+A1_free = np.array([False])
 
 
 
 model_ba2= estimateBJ(waterflow_model, temp_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A21_free, C1_free=C1_free, A1_free=A1_free )
-#model_ba2.set_free_params(B_free=B_free, F_free=A21_free, C_free=C1_free, D_free=A1_free)
-#model_ba2 = model_ba2.fit()
 # Estimated parameters
 theta = model_ba2.params
 
@@ -217,8 +216,7 @@ acf_e, pacf_e = plotACFnPACF(
 # Statistical whiteness tests
 whiteness_test(etilde, alpha=0.05, K=24)
 
-#roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
-#cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=400, dataname1="TempData", dataname2="e_tilde")
+cross_corr_plot(w_t=temp_model[len(model_ba2.B)-1:], eps_t=etilde, max_lag=400, dataname1="TempData", dataname2="e_tilde")
 # ========== Cross-correlation between input and residuals ==========
 
 # Align temperature and residuals by date
@@ -269,9 +267,6 @@ np.savez(
     
 )
 
-### Freeze these model coeffs and use this as the input for the next model when making a second PEM with x2 and etilde1
-
-
 ###########################
 # Print a configuration that can be pasted into the submission file.
 print("\n# Paste into your submission file:")
@@ -290,10 +285,6 @@ print("}")
 
 model_ba2.summary()
 
-#e = my_filter(model_ba2.C,model_ba2.D, etilde)
-#acf_e, pacf_e=plotACFnPACF(e,noLags=30, return_val=True)
-#print(len(etilde), len(w_t1))   
-##############################
 
 k =1                                # How far ahead do we wish to predict.
 

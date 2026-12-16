@@ -91,8 +91,8 @@ waterflowData = np.log(waterflowData)
 # ================ NO CHANGES ABOVE THIS LINE ========================
 
 ################## Cross-correlation####################
-#cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
-#cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
+cross_corr_plot(tempData, waterflowData, max_lag=100, dataname1="TempData", dataname2="WaterflowData")
+cross_corr_plot(nbdData, waterflowData, max_lag=100, dataname1="NBDData", dataname2="WaterflowData")
 
 temp_mean = np.mean(tempData[model_start:model_end])
 waterflow_mean = np.mean(waterflowData[model_start:model_end])
@@ -117,10 +117,10 @@ B_free2 = (np.asarray(B12) != 0).tolist()
 A2 = [A21, A22] #
 A_free21=(np.asarray(A21) != 0).tolist()
 A_free22=(np.asarray(A22) != 0).tolist()
-A1 = [1]#+[0]*353+[1]
+A1 = [1]
 C1 = [1]
-A1 = [1,1,1,0,0,1,0,0,0,0,0,0,1]#+[0]*353+[1]
-C1 = [1,0,1]#+[0]*363+[1]
+A1 = [1,1,1,0,0,1,0,0,0,0,0,0,1]
+C1 = [1,0,1]
 
 x_multi = np.column_stack([temp_model, nbd_model])
 

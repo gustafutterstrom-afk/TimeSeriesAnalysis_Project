@@ -1,5 +1,4 @@
 # Import necessary libraries
-
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy import signal
@@ -147,49 +146,20 @@ check_input(
     dataname2="Filtered temperature residual",
     max_lag=400
 )
-"""
-#B_init = np.array([0]+[1]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
-
-B_init = np.array([0]*3+[1]+[0]*51) #s = 18
-A2_init = np.array([1]) #r=1
-
-C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
-A1_init = np.array([1])
-A2_free = np.array([False])  
-
-B_free  = np.array([False]*3+[True]+[True]*51)
-
-"""
-"""B_free[20] = False
-B_free[23:27] = False
-B_free[18:19] = False
-      
-B_free[13:18] = False"""
 
 
 ########Rätt version
-B_init = np.array([0]*3+[1]+[0]*2) #d = 3 #s = 2 denna skall anvädas ifall vi inte har det stora lagget
+B_init = np.array([0]*3+[1]+[0]*2) #d = 3 #s = 2 
 B_free  = np.array([False,False,False, True, False,True])
-A2_init = np.array([1,0,0]) #r=1
+A2_init = np.array([1,0,0]) #r=2
 A2_free = np.array([False, True, True])
 
 
-
-C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
-A1_init = np.array([1])
-
-"""B_init = np.array(3*[0]+[True]*51)
-B_free  = np.array(3*[False]+[False]*50+ [True])"""
-
-
-
-
-         
+C1_init = np.array([1])
+A1_init = np.array([1])    
 C1_free = np.array([False])                
 A1_free = np.array([False]) # AR(1) based on pacf
 
-"""B_init = np.array([1, 0.004])
-B_free = np.array([False, True])"""
 
 
 model_ba2= estimateBJ(etilde1, nbd_model, B=B_init, d=0, A2=A2_init, C1=C1_init, A1=A1_init,B_free=B_free, A2_free=A2_free, C1_free=C1_free, A1_free=A1_free)

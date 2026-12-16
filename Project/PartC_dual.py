@@ -141,9 +141,6 @@ def KalmanDualBJ(y, x1, x2, x1_future, x2_future, k):
     xStd = np.full_like(xt, np.nan)
 
     # Covariance matrices
-    """Rw = 3.04
-    Re = q_flow * np.eye(noPar)
-    Rx_t1 = p0_flow * np.eye(noPar)"""
     Rw = model["Rw"]
 
     Rx_t1 = sub.covariance_scale * Rx_initial
