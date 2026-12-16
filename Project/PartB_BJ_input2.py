@@ -147,31 +147,29 @@ check_input(
     dataname2="Filtered temperature residual",
     max_lag=400
 )
-
+"""
 #B_init = np.array([0]+[1]) #s = 4 denna skall anvädas ifall vi inte har det stora lagget
 
-B_init = np.array([0]*1+[1]+[0]*26) #s = 18
-B_init = np.array([1])
-A2_init = np.array([1,0,0]) #r=1
+B_init = np.array([0]*3+[1]+[0]*51) #s = 18
+A2_init = np.array([1]) #r=1
 
 C1_init = np.array([1]) # testa för att få fram dessa, e_hat should white, inte i detta steg!
 A1_init = np.array([1])
+A2_free = np.array([False])  
 
-B_free  = np.array([False]*1+[True]+[True]*26)
+B_free  = np.array([False]*3+[True]+[True]*51)
 
-B_free[2:9] = False
-B_free[20] = False
+"""
+"""B_free[20] = False
 B_free[23:27] = False
 B_free[18:19] = False
-A2_free = np.array([False, True, True])        
-B_free[13:18] = False
+      
+B_free[13:18] = False"""
 
 
 ########Rätt version
-B_init = np.array([0]*3+[1]+[0]*2) #d = 3 #s = 3 denna skall anvädas ifall vi inte har det stora lagget
+B_init = np.array([0]*3+[1]+[0]*2) #d = 3 #s = 2 denna skall anvädas ifall vi inte har det stora lagget
 B_free  = np.array([False,False,False, True, False,True])
-
-
 A2_init = np.array([1,0,0]) #r=1
 A2_free = np.array([False, True, True])
 
@@ -214,6 +212,39 @@ print("Parameters:", theta)
 print("Standard errors:", std_errors)
 #print("Rx_t1:\n", Rx_t1)
 print("Rw:", Rw)
+
+# ========== Parameter confidence intervals ==========
+
+labels = [
+    f"{poly}[{lag}]"
+    for poly in "ABCDF"
+    for lag in np.flatnonzero(model_ba2.polys_free[poly])
+]
+
+# Extract estimated parameters and confidence intervals
+theta = np.asarray(model_ba2.params)
+std_errors = np.asarray(model_ba2.std_errs)
+ci = np.asarray(model_ba2.conf_ints)
+
+# Significant if the 95% confidence interval excludes zero
+significant = (ci[:, 0] > 0) | (ci[:, 1] < 0)
+
+parameter_table = pd.DataFrame({
+    "Parameter": labels,
+    "Estimate": theta,
+    "Std. Error": std_errors,
+    "Lower 95%": ci[:, 0],
+    "Upper 95%": ci[:, 1],
+    "Significant": np.where(significant, "Yes", "No")
+})
+
+print("\nEstimated BJ parameters for precipitation input")
+print("95% confidence intervals\n")
+
+print(parameter_table.to_string(
+    index=False,
+    float_format=lambda x: f"{x:.6f}"
+))
 
 #roots = pzmap(model_ba2.C, model_ba2.D, show=True, return_val=True)
 #cross_corr_plot(w_t=nbd_model[len(model_ba2.B)-1:], eps_t=etilde2, max_lag=400, dataname1="x", dataname2="etilde")

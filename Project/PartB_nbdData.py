@@ -231,7 +231,7 @@ A_free[2] = 1
 
 
 ### För differentigering med 365
-C_free = np.zeros(3)
+C_free = np.zeros(2)
 C_free[0] = 1
 C_free[1] = 1
 

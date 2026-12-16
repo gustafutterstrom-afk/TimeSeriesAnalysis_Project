@@ -1,249 +1,421 @@
-
-from __future__ import annotations
-
-# Import necessary libraries
+"""Part C. Run beside projectData26.mat. Reproduces solutionC from submission_file.py."""
+from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy import signal
-import sys
-import os
-import importlib
-import scipy.io
-import sys
-import argparse
-import csv
-from pathlib import Path
+import matplotlib.dates as mdates
+from scipy.io import loadmat
+from scipy.signal import lfilter
 
-sys.path.append(
-    os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "..",
-        "TimeSeriesAnalysis-main",
-        "TimeSeriesAnalysis-main",
-    )
-)
-
-# Import and reload to get the latest changes
-import tsa_lth.analysis
-import tsa_lth.modelling
-import tsa_lth.tests
-importlib.reload(tsa_lth.analysis)
-importlib.reload(tsa_lth.modelling)
-importlib.reload(tsa_lth.tests)
-
-from tsa_lth.analysis import plotACFnPACF, normplot, xcorr, pzmap, kovarians, box_cox, tacf, acf, naive_pred, plotWithConf
-from tsa_lth.modelling import estimateARMA, polydiv, PEM, MultiInputPEM, estimateBJ
-from tsa_lth.tests import whiteness_test, check_if_normal, test_mean, check_stationarity
-from tools import simulate_data, cross_corr_plot, my_filter, compute_ccf, predict, load_data, plot_data, datasplit
-
-##===== Data-split=============
-model_start = 0
+# Same validation indices as the pasted script (end excluded).
 model_end = 1757
-val1_start =1757
-val1_end = val1_start+61
-val2_start = val1_start+181
-val2_end = val2_start+61
-N= model_end-model_start
+val1_start = 1757
+val2_start = val1_start + 181
+val1_end, val2_end = val1_start + 61, val2_start + 61
+horizons = (1, 15, 30)
+
+# Parameter drift per day and initial uncertainty, as in solutionC.
+q_input = 1e-9
+q_flow = 1e-15
+p0_input = 1e-4
+p0_flow = 1e-16
+
+# Coefficients and centring constants copied from the submission.
+temp_mean = 7.5349459305634605
+nbd_mean = 1.4007398975526468
+waterflow_mean = 2.810166319736311  # mean of log(flow)
+TEMP_A = np.array([1., -.75874529, 0., -.08826566, *np.zeros(361), -.42230147, .2631629])
+TEMP_C = np.array([1., 0., 0., -.11223741, *np.zeros(361), -.38573186, 0.])
+NBD_A = np.array([1., -1.074509, .124081])
+NBD_C = np.array([1., -.912547, 0.])
+
+B1 = np.zeros(39)
+B1[[16, 30, 38]] = [-.0018661273280992756, -.0006541024307905796, -.00338080738434556]
+B2 = np.array([0., 0., 0., .004535915530345326, 0., -.00451852666238368])
+F1 = np.array([1., -.4426459978711339, -.5045107814119614])
+F2 = np.array([1., -1.9940937522500033, .9940960150066649])
+C = np.array([1., 0., -.12620955887000931])
+D = np.zeros(13)
+D[[0, 1, 2, 5, 12]] = [1., -.9433065395773843, .015120895842752715,
+                         -.07627482711532636, .031845831628500194]
+
+# Model simplification
+codeVersion = 1
+
+if codeVersion == 1:
+    pass                    # Full model
+
+elif codeVersion == 2:
+    F1[2] = 0
+    D[2] = 0
+
+elif codeVersion == 3:
+    D[2] = 0
+
+elif codeVersion == 4:
+    B1[30] = 0
+    D[2] = 0
+
+elif codeVersion == 5:
+    B1[38] = 0
+
+KA = np.convolve(np.convolve(D, F1), F2)
+KB = np.convolve(np.convolve(D, B1), F2)
+KD = np.convolve(np.convolve(D, B2), F1)
+KC = np.convolve(np.convolve(F1, F2), C)
 
 
-# Load data from projectData26.mat
-dates, waterflowData, tempData, nbdData = load_data()
-nbdData = nbdData.copy()
-nbdData[nbdData == -1] = 0
 
-
-temp_mean = np.mean(tempData[model_start:model_end])
-nbd_mean = np.mean(nbdData[model_start:model_end])
-waterflow_mean = np.mean(waterflowData[model_start:model_end])
-
-waterflow_model = datasplit(waterflowData, start=model_start, end=model_end, mean_value=waterflow_mean)
-val_wf1 = datasplit(waterflowData, start=model_start, end=val1_end, mean_value=waterflow_mean)
-val_wf2 = datasplit(waterflowData, start=model_start, end=val2_end, mean_value=waterflow_mean)
-
-temp_model = datasplit(tempData, start=model_start, end=model_end, mean_value=temp_mean)
-val_temp1 = datasplit(tempData, start=model_start, end=val1_end, mean_value=temp_mean)
-val_temp2 = datasplit(tempData, start=model_start, end=val2_end, mean_value=temp_mean)
-
-nbd_model = datasplit(nbdData, start=model_start, end=model_end, mean_value=nbd_mean)
-val_nbd1 = datasplit(nbdData, start=model_start, end=val1_end, mean_value=nbd_mean)
-val_nbd2 = datasplit(nbdData, start=model_start, end=val2_end, mean_value=nbd_mean)
-
-TEMP_MODEL_PATH = Path(__file__).resolve().with_name("temperature_model.npz")
-NBD_MODEL_PATH = Path(__file__).resolve().with_name("nbd_model.npz")
-BJ_MODEL_DUAL_INPUT = Path(__file__).resolve().with_name("BJ_model_dual_input.npz")
-
-with np.load(TEMP_MODEL_PATH) as fitted:
-    TEMP_A = np.asarray(fitted["A_star"], dtype=float).ravel()
-    TEMP_C = np.asarray(fitted["C"], dtype=float).ravel()
-    TEMP_MEAN = np.asarray(fitted["mean"], dtype=float).ravel()
-
-with np.load(NBD_MODEL_PATH) as fitted:
-    NBD_A = np.asarray(fitted["A"], dtype=float).ravel()
-    NBD_C = np.asarray(fitted["C"], dtype=float).ravel()
-    NBD_MEAN = np.asarray(fitted["mean"], dtype=float).ravel()
-
-with np.load(BJ_MODEL_DUAL_INPUT) as fitted:
-    B1 = np.asarray(fitted["B1"], dtype=float).ravel()
-    B2 = np.asarray(fitted["B2"], dtype=float).ravel()
-    F1 = np.asarray(fitted["F1"], dtype=float).ravel()
-    F2 = np.asarray(fitted["F2"], dtype=float).ravel()
-    C = np.asarray(fitted["C"], dtype=float).ravel()
-    D = np.asarray(fitted["D"], dtype=float).ravel()
-    etilde2 = np.asarray(fitted["errortilde"], dtype=float).ravel()
-
-# ================ NO CHANGES ABOVE THIS LINE ========================
-
-def KalmanDualBJ(y, x1, x2, 
-               input_1_A, input_1_C, 
-               input_2_A, input_2_C,
-               foundModel_B1, foundModel_B2, foundModel_F1, foundModel_F2, foundModel_C,foundModel_D,  k, val_start):
-
-
+def KalmanARMA(y, A, C, k):
+    """Pass centred observations through today. Return the next k input forecasts."""
     N = len(y)
-    #Input pred 1
-    Fx1, Gx1 = polydiv(input_1_C, input_1_A, k)
-    xhatk_1 = signal.lfilter(Gx1, input_1_C, x1)
-    e1 = signal.lfilter(input_1_A, input_1_C, x1)
-    
-    #Input pred 2
-    Fx1, Gx2 = polydiv(input_2_C, input_2_A, k)
-    xhatk_2 = signal.lfilter(Gx2, input_2_C, x2)
-    e2 = signal.lfilter(input_2_A, input_2_C, x2)
+    lagA = np.flatnonzero(A[1:]) + 1
+    lagC = np.flatnonzero(C[1:]) + 1
+    theta = np.r_[A[lagA], C[lagC]]
+    noPar = len(theta)
 
-    KA = np.convolve(np.convolve(foundModel_D, foundModel_F1), foundModel_F2)
-    KB = np.convolve(np.convolve(foundModel_D, foundModel_B1), foundModel_F2)
-    KC = np.convolve(np.convolve(foundModel_F1, foundModel_F2), foundModel_C)
-    KD = np.convolve(np.convolve(foundModel_D, foundModel_B2), foundModel_F1)
-
-    Fy, Gy = polydiv(KC, KA, k)
-    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
-    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
-
-    yhatP = (signal.lfilter(Fh1, 1, xhatk_1) + signal.lfilter(Gh1, KC, x1) +
-         signal.lfilter(Fh2, 1, xhatk_2) + signal.lfilter(Gh2, KC, x2) +
-         signal.lfilter(Gy, KC, y))
-    eP = y[val_start:] - yhatP[val_start:]
-
-    lagA = np.flatnonzero(KA[1:] != 0) + 1      # lags of the free a-coefficients
-    lagB = np.flatnonzero(KB != 0)              # lags of the free b-coefficients (incl. lag 0)
-    lagC = np.flatnonzero(KC[1:] != 0) + 1      # lags of the free c-coefficients
-    lagD = np.flatnonzero(KD != 0)      # lags of the free d-coefficients
-
-    noPar  = len(lagA) + len(lagB) + len(lagC) + len(lagD)
-    theta0 = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
-    trueParams = theta0.copy()
-
-    xt = np.zeros((noPar, N))
-    #xt[:, 1] = theta0
-    
-
-    A = np.eye(noPar)
-    Rw = np.std(eP)
-    Re = 1e-6 * np.eye(noPar)
-    Rx_t1 = 1e-4 * np.eye(noPar)
-    Rx_k = Rx_t1.copy()
+    # Reproduce the input scaling used in submission_file.py.
+    Rw = np.std(y)
+    Re = q_input * np.eye(noPar)
+    Rx_t1 = p0_input * np.eye(noPar)
     h_et = np.zeros(N)
-    yhat_t = np.zeros(N)
-    yhat_t1 = np.zeros(N)
-    xStd = np.zeros((noPar, N))
-    startInd = max(lagA.max(initial=0), lagB.max(initial=0), lagC.max(initial=0), lagD.max(initial=0)) + 1
+    startInd = max(lagA.max(), lagC.max()) + 1
 
-    xt[:, startInd - 1] = theta0
-    
-
-    for t in range(startInd, N-k):
-        x_t1 = A @ xt[:, t-1]
-
-        C = np.r_[[-y[t-l] for l in lagA],
-          [ x1[t-l] for l in lagB],
-          [ x2[t-l] for l in lagD],
-          [h_et[t-l] for l in lagC]]
-
-        yhat_t[t] = C @ x_t1
-
+    for t in range(startInd, N):
+        C = np.concatenate((-y[t-lagA], h_et[t-lagC]))
+        h_et[t] = y[t] - C @ theta
         Ry = C @ Rx_t1 @ C.T + Rw
         Kt = Rx_t1 @ C.T / Ry
-        h_et[t] = y[t] - yhat_t[t]
+        theta = theta + Kt * h_et[t]
+        Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
+        Rx_t1 = Rx_t + Re
+
+    y_work = np.r_[y, np.zeros(k)]
+    e_work = np.r_[h_et, np.zeros(k)]
+    for s in range(N, N+k):
+        Ck = np.r_[-y_work[s-lagA], e_work[s-lagC]]
+        y_work[s] = Ck @ theta
+
+    return y_work[N:]
+
+
+def KalmanDualBJ(y, x1, x2, x1_future, x2_future, k):
+
+    N = len(y)
+
+    # Extract nonzero coefficient lags
+    lagA = np.flatnonzero(KA[1:]) + 1
+    lagB = np.flatnonzero(KB)
+    lagD = np.flatnonzero(KD)
+    lagC = np.flatnonzero(KC[1:]) + 1
+
+    # Initial parameters from Part B
+    theta0 = np.r_[KA[lagA], KB[lagB], KD[lagD], KC[lagC]]
+    noPar = len(theta0)
+
+    labels = [f"{name}[{lag}]" for name, lags in
+              [("KA", lagA), ("KB", lagB), ("KD", lagD), ("KC", lagC)]
+              for lag in lags]
+    xt = np.full((noPar, N), np.nan)
+    xStd = np.full_like(xt, np.nan)
+
+    # Covariance matrices
+    Rw = 3.04
+    Re = q_flow * np.eye(noPar)
+    Rx_t1 = p0_flow * np.eye(noPar)
+
+    # Initialize parameter estimates
+    startInd = max(lagA.max(), lagB.max(), lagD.max(), lagC.max())
+
+    xt[:, startInd-1] = theta0
+
+    # Initialize prediction errors
+    h_et = np.zeros(N)
+
+    h_et[:startInd] = (
+        lfilter(KA, KC, y[:startInd])
+        - lfilter(KB, KC, x1[:startInd])
+        - lfilter(KD, KC, x2[:startInd])
+    )
+
+    # Recursive parameter estimation
+    for t in range(startInd, N):
+
+        x_t1 = xt[:, t-1]
+
+        C = np.r_[
+            -y[t-lagA],
+            x1[t-lagB],
+            x2[t-lagD],
+            h_et[t-lagC]
+        ]
+
+        yhat_t = C @ x_t1
+
+        # Kalman gain
+        Ry = C @ Rx_t1 @ C.T + Rw
+        Kt = Rx_t1 @ C.T / Ry
+
+        # Prediction error
+        h_et[t] = y[t] - yhat_t
+
+        # Parameter update
         xt[:, t] = x_t1 + Kt * h_et[t]
 
+        # Covariance update
         Rx_t = Rx_t1 - np.outer(Kt, Kt) * Ry
-        Rx_t1 = A @ Rx_t @ A.T + Re
+        Rx_t1 = Rx_t + Re
+        xStd[:, t] = np.sqrt(np.maximum(np.diag(Rx_t), 0))
 
-        xStd[:, t] = np.sqrt(np.diag(Rx_t))
+    # k-step prediction
+    y_work = np.r_[y, np.zeros(k)]
+    x1_work = np.r_[x1, x1_future]
+    x2_work = np.r_[x2, x2_future]
+    e_work = np.r_[h_et, np.zeros(k)]
+
+    for k0 in range(1, k+1):
+
+        s = N - 1 + k0
+
+        Ck = np.r_[
+            -y_work[s-lagA],
+            x1_work[s-lagB],
+            x2_work[s-lagD],
+            e_work[s-lagC]
+        ]
+
+        y_work[s] = Ck @ xt[:, N-1]
+
+    return y_work[N:], xt, xStd, labels
+
+def nmse(actual, predicted):
+
+    return np.mean((actual - predicted)**2) / np.var(actual)
 
 
-        #########################
+if __name__ == "__main__":
+    path = Path(__file__).with_name("projectData26.mat")
+    if not path.exists():
+        path = Path.home() / "TimeSeriesAnalysis_Project/Project/projectData26.mat"
+    data = loadmat(path)
+    waterflowData = data["waterflowData"].ravel().astype(float)
+    tempData = data["tempData"].ravel().astype(float)
+    nbdData = data["nbdData"].ravel().astype(float)
+    nbdData[nbdData == -1] = 0
+    dates = np.datetime64("1988-01-01") + np.arange(len(waterflowData))
 
-        Rx_k = Rx_t1.copy()
-        # Predict all k input values from the same origin t.
-        x1_future = signal.lfilter(
-            input_1_C, input_1_A, np.r_[e1[:t + 1], np.zeros(k)]
-        )[-k:]
+    y = np.log(waterflowData) - waterflow_mean
+    x1 = tempData - temp_mean
+    x2 = nbdData - nbd_mean
+    windows = [(val1_start, val1_end), (val2_start, val2_end)]
+    K = max(horizons)
+    flow_pred = np.full((len(y), K), np.nan)
+    temp_pred = np.full_like(flow_pred, np.nan)
+    nbd_pred = np.full_like(flow_pred, np.nan)
 
-        x2_future = signal.lfilter(
-            input_2_C, input_2_A, np.r_[e2[:t + 1], np.zeros(k)]
-        )[-k:]
+    for start, stop in windows:
+        # Observations end at t. Store each lead at its target date t + k.
+        for t in range(start-K, stop-1):
+            n = t + 1
+            temp_path = KalmanARMA(x1[:n], TEMP_A, TEMP_C, K)
+            nbd_path = KalmanARMA(x2[:n], NBD_A, NBD_C, K)
+            flow_path, xt, xStd, labels = KalmanDualBJ(
+                    y[:n],
+                    x1[:n],
+                    x2[:n],
+                    temp_path,
+                    nbd_path,
+                    K
+                )
+            for k in horizons:
+                if start <= t+k < stop:
+                    flow_pred[t+k, k-1] = np.exp(flow_path[k-1] + waterflow_mean)
+                    temp_pred[t+k, k-1] = temp_path[k-1] + temp_mean
+                    nbd_pred[t+k, k-1] = nbd_path[k-1] + nbd_mean
 
-        y_work = np.r_[y[:t + 1], np.zeros(k)]
-        x1_work = np.r_[x1[:t + 1], x1_future]
-        x2_work = np.r_[x2[:t + 1], x2_future]
-        e_work = np.r_[h_et[:t + 1], np.zeros(k)]
+        # NMSE evaluation
+    exclude_overlap = False
 
-        for k0 in range(1, k + 1):
-            s = t + k0
-            Ck = np.r_[
-                -y_work[s - lagA],
-                x1_work[s - lagB],
-                x2_work[s - lagD],
-                e_work[s - lagC],
-            ]
-            y_work[s] = Ck @ xt[:, t]  # A is the identity in your code.
+    signals = [
+        ("Flow", waterflowData, flow_pred),
+        ("Temperature", tempData, temp_pred),
+        ("Precipitation", nbdData, nbd_pred)
+    ]
 
-        yhat_t1[t + k] = y_work[t + k]
-        
-    def examine_tested_params():
+    print("Set  Signal          k   n    Kalman     Naive")
 
-        plotWithConf(np.arange(N), xt.T, xStd.T, trueParams)
-        plt.xlim([0, N-1])
-        plt.ylim([-1.5, 1.5])
-        plt.title(f'Estimated parameters, with Re = {Re[0,0]:.6f} and Rw = {Rw:.3f}')
-        plt.xlabel('Time')
-        plt.show()
+    for v, (start, stop) in enumerate(windows, 1):
 
-        print('The final values of the Kalman estimated parameters are:')
-        for k0 in range(len(trueParams)):
-            print(f'  True value: {trueParams[k0]:5.2f}, estimated value: {xt[k0, -k-1]:5.2f} (+/- {xStd[k0, -k-1]:5.4f}).')
+        for name, obs, pred in signals:
+
+            for k in horizons:
+
+                first = max(start, model_end - 1 + k) if exclude_overlap else start
+                idx = np.arange(first, stop)
+
+                model = nmse(obs[idx], pred[idx, k-1])
+                naive = nmse(obs[idx], obs[idx-k])
+
+                print(
+                    f"V{v}   {name:<14} {k:2}  {len(idx):2}"
+                    f"  {model:8.4f}  {naive:8.4f}"
+                )
+
+    # Monti test on one-step validation errors, in original units.
+    from scipy.stats import chi2
+    from statsmodels.tsa.stattools import pacf_yw
+    from statsmodels.graphics.tsaplots import plot_acf
+
+    lags = np.arange(1, 25)
+    limit = chi2.ppf(0.95, len(lags))
+    failed = []
+    print(f"\nMonti Q(24), 5% critical value = {limit:.4f}  (* failed)")
+    print("Signal           V1 Kalman   V1 Naive  V2 Kalman   V2 Naive")
+
+    for name, obs, pred in signals:
+        print(f"{name:<15}", end="")
+        for v, (start, stop) in enumerate(windows, 1):
+            idx = np.arange(start, stop)
+            for method, forecast in [("Kalman", pred[idx, 0]), ("Naive", obs[idx-1])]:
+                error = obs[idx] - forecast
+                n = len(error)
+                r = pacf_yw(error, nlags=24, method="mle")[1:]
+                Q = n * (n + 2) * np.sum(r**2 / (n - lags))
+                print(f"{Q:10.4f}{'*' if Q > limit else ' '}", end="")
+                if Q > limit:
+                    failed.append((f"V{v}  |  {name}  |  {method}  |  Q = {Q:.2f}", error))
         print()
 
-    examine_tested_params()
-    testDataInd = np.arange(startInd, N)
+    # Plot the ordinary ACF only for rejected series.
+    if failed:
+        fig, axes = plt.subplots(len(failed), 1, figsize=(9, 2.5*len(failed)),
+                                 layout="constrained")
+        for ax, (title, error) in zip(np.atleast_1d(axes), failed):
+            plot_acf(error, ax=ax, lags=24, zero=False, bartlett_confint=False, title=title)
+            ax.set_ylabel("ACF")
+            ax.set_xticks([1, 4, 8, 12, 16, 20, 24])
+        np.atleast_1d(axes)[-1].set_xlabel("Lag (days)")
 
-    plt.figure(figsize=(10, 6))
-    plt.axvline(x=val1_start, color='red', linestyle=':', linewidth=1)
-    plt.plot(y[testDataInd], label='Realisation')
-    plt.plot(yhat_t1[testDataInd], label='Kalman estimate (with predicted input)')
-    plt.plot(yhatP[testDataInd], label='Polynomial estimate')
-    plt.title('One-step prediction of the validation data')
-    plt.xlabel('Time')
-    plt.legend(loc='lower left')
+
+
+
+    # One figure. The naive forecast is the last observed flow at the origin.
+    fig, axes = plt.subplots(2, 3, figsize=(14, 6), sharey="row")
+    for row, (start, stop) in enumerate(windows):
+        idx = np.arange(start, stop)
+        for col, k in enumerate(horizons):
+            ax = axes[row, col]
+            ax.plot(dates[idx], waterflowData[idx], color="#173a64", lw=2, label="Observed")
+            ax.plot(dates[idx], flow_pred[idx, k-1], color="#dc5316", label="Kalman")
+            ax.plot(dates[idx], waterflowData[idx-k], "--", color="#716481", label="Naive")
+            # Early V1 origins precede the end of the fit used by the submission.
+            if start-k < model_end-1:
+                ax.axvspan(dates[start], dates[model_end-1+k], color="grey", alpha=.13)
+            if row == 0:
+                ax.set_title(f"{k}-day forecast")
+            if col == 0:
+                ax.set_ylabel(f"Validation {row+1}\nFlow (m³/s)")
+            ax.xaxis.set_major_locator(mdates.DayLocator(interval=15))
+            ax.xaxis.set_major_formatter(mdates.DateFormatter("%d %b"))
+            ax.grid(alpha=.2)
+            ax.margins(x=0)
+
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), loc="upper center", ncol=3, frameon=False)
+    fig.text(.5, .015, "Grey shading marks forecasts issued before the model fitting period ended.",
+             ha="center", color="0.35")
+    fig.tight_layout(rect=(0, .045, 1, .94))
+
+    print(xt.T.shape)
     plt.show()
 
+    # Estimated parameters of the 15-step predictor
+k = 15
 
-KalmanDualBJ(
-    y=val_wf1,
-    x1=val_temp1,
-    x2=val_nbd1,
-    input_1_A=TEMP_A,
-    input_1_C=TEMP_C,
-    input_2_A=NBD_A,
-    input_2_C=NBD_C,
-    foundModel_B1=B1,
-    foundModel_B2=B2,
-    foundModel_F1=F1,
-    foundModel_F2=F2,
-    foundModel_C=C,
-    foundModel_D=D,
-    k=1,
-    val_start=val1_start
+t = np.arange(val1_start - 30, val2_end)
+origin = t - k
 
-)
+for group in ["KA", "KB", "KC", "KD"]:
+
+    indices = [
+        i for i, name in enumerate(labels)
+        if name.startswith(group)
+    ]
+
+    colors = plt.cm.turbo(np.linspace(0, 1, len(indices)))
+
+    plt.figure(figsize=(12, 5))
+
+    for i, color in zip(indices, colors):
+
+        estimate = xt[i, origin]
+        std = xStd[i, origin]
+
+        plt.plot(
+            t,
+            estimate,
+            color=color,
+            label=labels[i]
+        )
+
+        plt.fill_between(
+            t,
+            estimate - 1.96 * std,
+            estimate + 1.96 * std,
+            color=color,
+            alpha=0.2
+        )
+
+    plt.axvline(val1_start, color="red", linestyle=":")
+    plt.axvline(val2_start, color="red", linestyle=":")
+
+    plt.axvspan(val1_start, val1_end, color="blue", alpha=0.05)
+    plt.axvspan(val2_start, val2_end, color="green", alpha=0.05)
+
+    plt.title(f"Estimated {group} parameters, k = {k}")
+    plt.xlabel("Prediction target day")
+    plt.ylabel("Parameter estimate")
+    plt.legend(ncol=3, fontsize=8)
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+
+plt.show()
+
+# Estimated parameters and confidence intervals
+k = 15
+
+print(f"Number of parameters: {len(labels)}")
+
+for v, (start, stop) in enumerate(windows, 1):
+
+    t = stop - 1 - k
+
+    print(f"\nValidation period {v}")
+
+    print(
+        f"{'Parameter':<12}"
+        f"{'Estimate':>14}"
+        f"{'Std':>14}"
+        f"{'Lower 95%':>14}"
+        f"{'Upper 95%':>14}"
+        f"{'Excl. zero':>14}"
+    )
+
+    print("-" * 82)
+
+    for i, name in enumerate(labels):
+
+        estimate = xt[i, t]
+        std = xStd[i, t]
+
+        lower = estimate - 1.96 * std
+        upper = estimate + 1.96 * std
+
+        significant = "Yes" if lower > 0 or upper < 0 else "No"
+
+        print(
+            f"{name:<12}"
+            f"{estimate:>14.8f}"
+            f"{std:>14.8f}"
+            f"{lower:>14.8f}"
+            f"{upper:>14.8f}"
+            f"{significant:>14}"
+        )

@@ -12,7 +12,7 @@ import pandas as pd
 import matplotlib.dates as mdates
 from pathlib import Path
 
-PLOT = True  # True to show plots, False to hide them
+PLOT = False  # True to show plots, False to hide them
 
 import matplotlib
 
@@ -112,14 +112,15 @@ val_nbd2 = datasplit(nbdData,start= model_start, end = val2_end, mean_value=nbd_
 
 B = [B11, B12] #
 B_free1 = (np.asarray(B11) != 0).tolist()
+
 B_free2 = (np.asarray(B12) != 0).tolist()
 A2 = [A21, A22] #
 A_free21=(np.asarray(A21) != 0).tolist()
 A_free22=(np.asarray(A22) != 0).tolist()
-#A1 = [1,1,0,0,0,0,0,0,0,0,0,0,1]#+[0]*353+[1]
-#C1 = [1,0,1]
+A1 = [1]#+[0]*353+[1]
+C1 = [1]
 A1 = [1,1,1,0,0,1,0,0,0,0,0,0,1]#+[0]*353+[1]
-C1 = [1,0,1]
+C1 = [1,0,1]#+[0]*363+[1]
 
 x_multi = np.column_stack([temp_model, nbd_model])
 
@@ -128,7 +129,9 @@ model.set_free_params(
     B_free=[B_free1,B_free2],
     F_free=[A_free21,A_free22],
     D_free=[False, True, True, False, False,True, False, False,False, False,False, False,True],
-    C_free=[False, False, True]
+    C_free=[False, False, True]#+[False]*363+[True]
+    #D_free=[False],
+    #C_free=[False]
     
 )
 
@@ -147,76 +150,204 @@ Rw = np.var(foundModel.resid)
 # Full parameter covariance matrix
 Rx_t1 = Rw * foundModel.cov_matrix
 
-print("Parameters:", theta)
-print("Standard errors:", std_errors)
-print("Covariance matrix:\n", Rx_t1)
-print("Covariance shape:", Rx_t1.shape)
-print("Rw:", Rw)
+# Match MultiInputPEM._pack_theta. Input 1 is temperature, input 2 precipitation.
+polynomials = [
+    ("A", model.A_free),
+    ("B1", model.B_free[0]), ("B2", model.B_free[1]),
+    ("F1", model.F_free[0]), ("F2", model.F_free[1]),
+    ("C", model.C_free), ("D", model.D_free),
+]
+labels = [
+    f"{name}[{lag}]"
+    for name, free in polynomials
+    for lag in np.flatnonzero(free)
+]
+
+# The fitter can return zero standard errors when the covariance estimate fails.
+valid = np.isfinite(theta) & np.isfinite(std_errors) & (std_errors > 0)
+se = np.where(valid, std_errors, np.nan)
+lower = theta - 1.96 * se
+upper = theta + 1.96 * se
+significant = (lower > 0) | (upper < 0)
+
+parameter_table = pd.DataFrame({
+    "Parameter": labels,
+    "Estimate": theta,
+    "Std. error": se,
+    "Lower 95%": lower,
+    "Upper 95%": upper,
+    "Significant": np.where(valid, np.where(significant, "Yes", "No"), "N/A"),
+})
+print("\nDual-input Box-Jenkins coefficients (1 = temperature, 2 = precipitation)")
+print(parameter_table.to_string(index=False, float_format="{:.6f}".format, na_rep="N/A"))
+print(f"\n{significant.sum()} of {valid.sum()} testable coefficients have a 95% interval excluding zero.")
+print(f"Residual variance (Rw) = {Rw:.6f}    Covariance shape = {Rx_t1.shape}")
 pzmap(a = foundModel.A, b=foundModel.C,return_val=True)
 
 etilde_final = foundModel.resid #samma som etilde i labben, kollade igår
-acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=400, return_val=True, includeZeroLag= False)
+acf_e, pacf_e=plotACFnPACF(etilde_final,noLags=400, return_val=True, titleStr="Residuals with fitted polynomials", includeZeroLag= False)
 print ("acf")
 check_if_normal(acf_e[1:], which_test='J')
 print("pacf")
 check_if_normal(pacf_e[1:], which_test='J')
+print("####################Final res whiteness test ########################")
 whiteness_test(etilde_final, alpha=0.05)
 
 
-k = 1
-# Form the BJ prediction polynomials.
+# ============================================================
+# BJ predictions for k = 1, 15, 30 and both validation sets
+# ============================================================
+
+# Form the BJ prediction polynomials
 KA = np.convolve(np.convolve(foundModel.D, foundModel.F[0]), foundModel.F[1])
 KB = np.convolve(np.convolve(foundModel.D, foundModel.B[0]), foundModel.F[1])
 KC = np.convolve(np.convolve(foundModel.F[0], foundModel.F[1]), foundModel.C)
 KD = np.convolve(np.convolve(foundModel.D, foundModel.B[1]), foundModel.F[0])
 
-Fy, Gy = polydiv(KC, KA, k)
-Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
-Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
+# Use the complete history up to the end of validation set 2
+t = dates[model_start:val2_end]
 
-# Predict the input signals.
-Fx1, Gx1 = polydiv(TEMP_C, TEMP_A, k)
-xhatk1 = signal.lfilter(Gx1, TEMP_C, val_temp1)
-#xhatk1 = xhatk1 + temp_mean
+x1 = val_temp2
+x2 = val_nbd2
+y = val_wf2
 
-Fx2, Gx2 = polydiv(NBD_C, NBD_A, k)
-xhatk2 = signal.lfilter(Gx2, NBD_C, val_nbd1)
+# Transform water flow back to the original domain
+flow = np.exp(y + waterflow_mean)
+
+# Define validation periods and shading colours
+windows = [
+    (val1_start, val1_end, "Validation 1", "#77b5ee"),
+    (val2_start, val2_end, "Validation 2", "#68c5a1")
+]
+
+# Show 14 days before validation 1
+view = slice(max(30, val1_start - model_start - 14), None)
 
 
-    # Form the predicted output signal using the predicted input signals.
-yhatk = (signal.lfilter(Fh1, 1, xhatk1) + signal.lfilter(Gh1, KC, val_temp1) +
-        signal.lfilter(Fh2, 1, xhatk2) + signal.lfilter(Gh2, KC, val_nbd1) +
-        signal.lfilter(Gy, KC, val_wf1))
+def predict_input(x, A, C, k, weights=(1.0,)):
+    """Predict weighted input using observations available at t-k."""
+    _, G = polydiv(np.convolve(weights, C), A, k)
+    return signal.lfilter(G, C, x)
 
-# Plot the resulting predictions
-fig, axes = plt.subplots(2, 1, figsize=(10, 6))
 
-axes[0].plot(val_temp1 + temp_mean, label='x_1(t)')
-axes[0].plot(xhatk1+temp_mean, label='Predicted data')
-axes[0].axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
-axes[0].set_xlim([100, val1_end+10])
-axes[0].set_title(f'{k}-step predictions of x_1(t)')
-axes[0].legend(loc='upper left')
+# Create the figure
+# ============================================================
+# Water flow predictions for k = 1, 15, 30
+# ============================================================
 
-axes[1].plot(val_nbd1+nbd_mean, label='x_2(t)')
-axes[1].plot(xhatk2, label='Predicted data')
-axes[1].axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
-axes[0].set_xlim([100, val1_end+10])
-axes[1].set_title(f'{k}-step predictions of x_2(t)')
-axes[1].legend(loc='upper left')
+fig, axes = plt.subplots(
+    1, 3,
+    figsize=(16, 4),
+    sharex=True,
+    sharey=True
+)
 
-plt.tight_layout()
+idx = np.arange(len(flow))[view]
+
+for ax, k in zip(axes, (1, 15, 30)):
+
+    # Form prediction polynomials
+    Fy, Gy = polydiv(KC, KA, k)
+
+    Fh1, Gh1 = polydiv(np.convolve(Fy, KB), KC, k)
+    Fh2, Gh2 = polydiv(np.convolve(Fy, KD), KC, k)
+
+    # Predict water flow
+    yhatk = (
+        predict_input(x1, TEMP_A, TEMP_C, k, Fh1)
+        + signal.lfilter(Gh1, KC, x1)
+        + predict_input(x2, NBD_A, NBD_C, k, Fh2)
+        + signal.lfilter(Gh2, KC, x2)
+        + signal.lfilter(Gy, KC, y)
+    )
+
+    # Transform back to original domain
+    forecast = np.exp(yhatk + waterflow_mean)
+
+    # Shade validation periods
+    for a, b, label, color in windows:
+
+        ax.axvspan(
+            dates[a],
+            dates[b-1] + pd.Timedelta(days=1),
+            color=color,
+            alpha=0.24,
+            lw=0,
+            label=label
+        )
+
+    # Observed water flow
+    ax.plot(
+        t[idx],
+        flow[idx],
+        color="#17365d",
+        linewidth=1.5,
+        label="Observed"
+    )
+
+    # Predicted water flow
+    ax.plot(
+        t[idx],
+        forecast[idx],
+        color="#d55417",
+        linewidth=1.6,
+        label="Forecast"
+    )
+
+    # Naive predictor
+    ax.plot(
+        t[idx],
+        flow[idx-k],
+        linestyle="--",
+        color="#716980",
+        linewidth=1.1,
+        label="Naive flow",
+        zorder=1.5
+    )
+
+    # Formatting
+    ax.set_title(
+        f"{k}-day forecast",
+        fontweight="bold"
+    )
+
+    ax.grid(axis="y", alpha=0.22)
+
+# Shared axis formatting
+axes[0].set_ylabel("Water flow (m³/s)")
+
+axes[0].set_xlim(
+    t[idx[0]],
+    t[idx[-1]] + pd.Timedelta(days=1)
+)
+
+axes[0].set_ylim(bottom=0)
+
+axes[0].xaxis.set_major_locator(
+    mdates.MonthLocator(interval=2)
+)
+
+axes[0].xaxis.set_major_formatter(
+    mdates.DateFormatter("%b %Y")
+)
+
+# Common legend
+handles, labels = axes[0].get_legend_handles_labels()
+
+fig.legend(
+    handles,
+    labels,
+    loc="upper center",
+    ncol=5,
+    frameon=False
+)
+
+fig.tight_layout(rect=(0, 0, 1, 0.90))
+
+# Save high-resolution figure
+# fig.savefig("BJ_waterflow.png", dpi=300, bbox_inches="tight")
+
 plt.show()
-plt.figure(figsize=(10, 4))
-plt.plot(val_wf1+waterflow_mean, label='y(t)')
-plt.plot(yhatk+waterflow_mean, label='Predicted data')
-plt.axvline(x=val1_start, color='red', linestyle=':', label='Prediction starts')
-#plt.axvline(x=pstart, color='red', linestyle=':', label='Prediction starts')
-#plt.xlim([800, N-100])
-plt.title(f'{k}-step predictions of y(t)')
-plt.legend(loc='upper left')
-plt.show()
-
 
 def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
     for k in (1,15,30):
@@ -322,32 +453,73 @@ def evalute (valset_wf,valset_temp,valset_nbd, valset_start, valset_end):
             check_if_normal(acf_est[k:], which_test='D')
             normplot(acf_est[k:], titleStr='ACF coeff normala')
         
-        ### ========Model vs naive, validation window only =========
-        v = slice(split, split + N_val)
-        y_true    = waterflowData[valset_start:valset_end] + waterflow_mean              # validation data, original domain
-        ynaive_v  = ynaive[v]
+        # ======== Model vs naive, validation window only ========
 
-        # sanity check, should print True
-        print(f'  alignment check: {np.allclose(ynaive_v, tempData[valset_start - k : valset_end - k])}')
+        test_ind = np.arange(valset_start, valset_end)
 
-        e_model  = res_val                   # y - y_hat (the mean cancels)
-        e_naive_v  = y_true - ynaive_v
+        # Actual validation observations in original domain
+        y_true = np.exp(waterflowData[test_ind])
 
-        var_y = np.var(y_val)                # variance of the validation data (same as np.var(y_true))
+        # Model predictions in original domain
+        yhat_original = np.exp(waterflowData[test_ind] - res_val)
 
-        # variance of the errors (as in your original prints)
-        v_model, v_naive = np.var(e_model), np.var(e_naive_v)
-        # MSE, as the project defines it (does not subtract the mean error)
-        m_model, m_naive = np.mean(e_model**2), np.mean(e_naive_v**2)
+        # Naive predictions in original domain
+        ynaive_original = np.exp(waterflowData[test_ind - k])
 
-        print(f'  var of errors   model: {v_model:.4f} | naive: {v_naive:.4f}')
-        print(f'  NMSE            model: {m_model/var_y:.3f} | naive: {m_naive/var_y:.3f}')
-        print(f'  ratio model/naive: {m_model/m_naive:.2f} ')
-        print(f'  The model explains          {100*(1 - m_model/var_y):6.1f}% of the variance.')
-        print(f'  The naive explains          {100*(1 - m_naive/var_y):6.1f}%')
+        # Check alignment
+        assert len(y_true) == len(yhat_original) == len(ynaive_original)
 
-#evalute(val_wf1, val_temp1,val_nbd1, val1_start, val1_end)
-#evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
+        # Prediction errors in original domain
+        e_model = y_true - yhat_original
+        e_naive = y_true - ynaive_original
+
+        # Variance of validation observations
+        var_y = np.var(y_true, ddof=0)
+
+        # Variance of prediction errors
+        var_model = np.var(e_model, ddof=0)
+        var_naive = np.var(e_naive, ddof=0)
+
+        # Mean squared errors
+        mse_model = np.mean(e_model**2)
+        mse_naive = np.mean(e_naive**2)
+
+        # Normalised mean squared errors
+        nmse_model = mse_model / var_y
+        nmse_naive = mse_naive / var_y
+
+        # Percentage explained according to NMSE
+        explained_model = nmse_model
+        explained_naive = nmse_naive
+
+        # Improvement compared to naive predictor
+
+        # Print results
+        print(f"\n========== Prediction k={k} ==========")
+
+        print(f"Variance of validation data: {var_y:.4f}")
+
+        print(
+            f"Variance of errors  model: {var_model:.4f} | "
+            f"naive: {var_naive:.4f}"
+        )
+
+        print(
+            f"MSE                 model: {mse_model:.4f} | "
+            f"naive: {mse_naive:.4f}"
+        )
+
+        print(
+            f"NMSE                model: {nmse_model:.4f} | "
+            f"naive: {nmse_naive:.4f}"
+        )
+
+        print(f"The model explains {explained_model:.2f}%.")
+        print(f"The naive predictor explains {explained_naive:.2f}%.")
+
+
+evalute(val_wf1, val_temp1,val_nbd1, val1_start, val1_end)
+evalute(val_wf2,val_temp2,val_nbd2, val2_start, val2_end)
 
 np.savez(
     os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -359,6 +531,7 @@ np.savez(
     F2 = foundModel.F[1],
     C = foundModel.C,
     D = foundModel.D,
+    Rw = Rw
 )
 
 def print_bj_dictionary(fitted_model, y_mean, x1_mean, x2_mean):
